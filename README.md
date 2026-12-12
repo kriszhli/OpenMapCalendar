@@ -1,8 +1,8 @@
 # Open Map Calendar
 
-A local-first trip calendar with an editable timeline and a live map. You can drag an event onto the timeline yourself or ask an external agent to schedule it. Both write to the same calendar.
+A local-first trip calendar with a photo atlas and an editable timeline. Follow your route from stop to stop, pin photos to each place and revisit your trips on the map. You can drag an event onto the timeline yourself or ask an external agent to schedule it. Both write to the same calendar.
 
-![Calendar and map demo](docs/screenshots/DEMO.gif)
+![The travel atlas with six pinned prints and routes from San Francisco to Sydney](docs/screenshots/atlas.jpg)
 
 ## Run locally
 
@@ -15,23 +15,30 @@ npm run dev
 
 Open the app at [localhost:5173](http://localhost:5173). Vite proxies calendar requests to the Express API on port 3000. For a single server, run `npm run host` and open [localhost:3000](http://localhost:3000). Shell agents only need the API, started with `npm start`. The app and API bind to loopback by default. Set `HOST=0.0.0.0` to share the journal on a trusted LAN. Devices with access can read and edit its contents.
 
-In Calendar Manager, create or select a calendar. Choose its start date, hours and Day, Row or Grid view. Drag to create a block, resize it to adjust the time, and add notes or map locations. Route lines can use a simple curve or a driving route, or you can hide them. An open timeline checks for changes once per second.
+In Calendar Manager, create or select a calendar. Choose its start date, hours and Day, Row or Grid view. Drag to create a block, resize it to adjust the time, and add notes or map locations. Route lines can use a simple curve or a driving route, or you can hide them. An open timeline checks for changes once per second. [Watch the timeline demo](docs/screenshots/DEMO.gif).
 
 ## Explore the travel atlas
 
-The atlas opens on a world map of your stops. Hover or focus a red dot to preview its place, date, time and photo. On a touch screen, tap the dot and choose **Open itinerary**. Choose **Trips** to search your trip library. Zoom out to return to the world view. Switch to **Photo wall** for prints from the current trip or the whole library. A fresh install shows a read-only sample collection until you create your first trip.
+The atlas opens on a world map of your trips. A fresh install shows two read-only sample journeys until you create your first trip.
+
+- Select a pinned print to view the original and its journal note. A count shows how many more photographs are in the stack. Swipe, use the arrow keys, or choose the arrows to browse. **View stop** takes you to that entry in the itinerary.
+- Hover or focus a red dot to preview the place and time. On a touch screen, tap the dot and choose **Open itinerary**. **Layers** lets you hide photos or routes independently.
+- Choose **All trips** to search your library by trip or place. **Play journey** moves between the visible stops in itinerary order. Pause to explore, or choose **End journey** to fit the route back on screen.
+- Switch to **Photo wall** to see individual prints from the selected trip or the whole library, including every photograph in each stack.
 
 Use **New trip**, then **Add stop** to set its time, place and travel mode. Find a place by name, pick it on the map, or enter coordinates. **Calendar** opens the timeline editor for resizing events, adding a destination or changing the travel mode. The itinerary shows the departure and arrival times implied by the schedule. Dashed lines connect stops schematically. Previously cached driving geometry appears as a solid route. **Directions** opens the leg in Google Maps for navigation or transit options.
 
-Select a stop and choose **Add photos**. JPEG, PNG and WebP files up to 16 MB and 64 megapixels each are supported. Each endpoint has its own photos. The atlas uses small WebP thumbnails and opens the original on demand. Deleting a trip or event removes its attached photographs.
+Enter a journal note when you add a stop, or edit the event description on the timeline. Select the stop and choose **Add photos**. JPEG, PNG and WebP files up to 16 MB and 64 megapixels each are supported. Each endpoint has its own photos. The atlas uses small WebP thumbnails and opens the original on demand. Deleting a trip or event removes its attached photographs.
 
 ## Storage and backup
 
 The server keeps trips, events, route geometry, photos and thumbnails in SQLite at `calendars/journal.sqlite`. On first startup it imports previous calendar JSON files in one transaction. It retains the source files and records that migration completed, including when a trip is later deleted. Set `CALENDARS_DIR` to run an independent library.
 
-Open **Trips** and choose **Back up journal** to download a consistent SQLite snapshot, including originals. To open a backup separately, place it in an empty directory as `journal.sqlite` and run the server with `CALENDARS_DIR` pointing there.
+Open **All trips** and choose **Back up journal** to download a consistent SQLite snapshot, including originals. To open a backup separately, place it in an empty directory as `journal.sqlite` and run the server with `CALENDARS_DIR` pointing there.
 
-The world overview uses a bundled Natural Earth map and works offline. Zoom in, open a trip, or choose **Street map** for the detailed CARTO layers shared with the calendar. The sun or moon button changes the street map theme. Detailed tiles, place search and external directions require an internet connection. The sample photographs come from Unsplash. [Kyoto](https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e) · [Liguria](https://images.unsplash.com/photo-1516483638261-f4dbaf036963) · [San Francisco](https://images.unsplash.com/photo-1449034446853-66c86144b0ad)
+The world overview uses a bundled Natural Earth map and works offline. Zoom in or choose **Layers → Street map** for the detailed CARTO layers shared with the calendar. The layer menu also changes the street map theme. Detailed tiles, place search and external directions require an internet connection.
+
+Sample photography from Unsplash includes [San Francisco](https://images.unsplash.com/photo-1449034446853-66c86144b0ad), [Fort Point by Mick Haupt](https://unsplash.com/photos/2Or2s-0OcPE), [Machu Picchu by Lucas Klein](https://unsplash.com/photos/sBG606yt0oQ), [Lisbon by Aayush Gupta](https://unsplash.com/photos/ljhCEaHYWJ8), [Cape Town by Ashley Jurius](https://unsplash.com/photos/53tN_APs-50), [Kyoto](https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e), [Sydney by Nick Jones](https://unsplash.com/photos/mFgjYyCCZD4), [Liguria](https://images.unsplash.com/photo-1516483638261-f4dbaf036963) and [Lake Como by David Vives](https://unsplash.com/photos/Zn2TPX_QupA). Print captions use [Caveat](public/fonts/caveat-OFL.txt).
 
 ## CARTO account
 
