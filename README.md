@@ -19,20 +19,26 @@ In Calendar Manager, create or select a calendar. Choose its start date, hours a
 
 ## Explore the travel atlas
 
-The atlas opens on a world map of your trips. A fresh install shows two read-only sample journeys until you create your first trip.
+The atlas opens on a world map of your trips. Red cords connect the visible pushpins in itinerary order. Zoom in to follow roads and paths. A fresh install shows two read-only sample journeys until you create your first trip.
 
-- Select a pinned print to view the original and its journal note. A count shows how many more photographs are in the stack. Swipe, use the arrow keys, or choose the arrows to browse. **View stop** takes you to that entry in the itinerary.
+- Select a stack or a world map print to zoom to its route. The photos spread out around their stops, with times and travel modes along the way. Choose **Back to map** or press **Escape** to restore your previous view.
+- Select an individual print up close to see the original and its journal note. Swipes, arrows and the viewer buttons cycle through that trip alone, even from the combined photo wall. **View stop** takes you to that entry in the itinerary.
+- Scroll or pinch to zoom and drag to pan across the date line. **Fit all visible stops** brings the whole route back into view.
 - Hover or focus a red dot to preview the place and time. On a touch screen, tap the dot and choose **Open itinerary**. **Layers** lets you hide photos or routes independently.
 - Choose **All trips** to search your library by trip or place. **Play journey** moves between the visible stops in itinerary order. Pause to explore, or choose **End journey** to fit the route back on screen.
 - Switch to **Photo wall** to see individual prints from the selected trip or the whole library, including every photograph in each stack.
 
-Use **New trip**, then **Add stop** to set its time, place and travel mode. Find a place by name, pick it on the map, or enter coordinates. **Calendar** opens the timeline editor for resizing events, adding a destination or changing the travel mode. The itinerary shows the departure and arrival times implied by the schedule. Dashed lines connect stops schematically. Previously cached driving geometry appears as a solid route. **Directions** opens the leg in Google Maps for navigation or transit options.
+Use **New trip**, then **Add stop** to set its time, place and travel mode. Find a place by name, pick it on the map, or enter coordinates. **Calendar** opens the timeline editor for resizing events, adding a destination or changing the travel mode. The itinerary shows the departure and arrival times implied by the schedule. **Directions** opens the leg in Google Maps for navigation or transit options.
 
 Enter a journal note when you add a stop, or edit the event description on the timeline. Select the stop and choose **Add photos**. JPEG, PNG and WebP files up to 16 MB and 64 megapixels each are supported. Each endpoint has its own photos. The atlas uses small WebP thumbnails and opens the original on demand. Deleting a trip or event removes its attached photographs.
 
-### Road routing
+### Roads and paths
 
-For a new route, the server sends the transport profile and the two coordinates to the [FOSSGIS OSRM service](https://routing.openstreetmap.de/about.html). The provider logs requests. Trip names, dates, notes and photographs stay local. The server spaces requests at least a second apart and stores successful paths in the journal. Set `ROAD_ROUTING=off` before starting the server to use only saved paths.
+Solid lines follow roads or paths for walking, cycling and driving. An unspecified mode uses driving for routing. The app calculates a suggested route between each pair of stops. It does not track your GPS history. For public transit, simple connections and legs with no available route, the atlas keeps a red cord and the calendar uses a dashed line. Long transfers drop out at street level. Choose **Layers → Routes** to hide routes, or switch between light and dark themes in the same menu.
+
+![The dark atlas showing the drive from Cinque Terre to Lake Como](docs/screenshots/atlas-road.jpg)
+
+For a new route, the server sends the transport profile and the two coordinates to the [FOSSGIS OSRM service](https://routing.openstreetmap.de/about.html). The provider logs requests. Trip names, dates, notes and photographs stay local. The server spaces requests at least a second apart and stores successful paths in the journal. Set `ROAD_ROUTING=off` before starting the server to use only saved paths. The sample Golden Gate walk and drive from Cinque Terre to Lake Como include offline routes calculated with OSRM using [OpenStreetMap data © OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under the ODbL.
 
 ## Storage and backup
 
@@ -40,7 +46,7 @@ The server keeps trips, events, route geometry, photos and thumbnails in SQLite 
 
 Open **All trips** and choose **Back up journal** to download a consistent SQLite snapshot, including originals. To open a backup separately, place it in an empty directory as `journal.sqlite` and run the server with `CALENDARS_DIR` pointing there.
 
-The world overview uses a bundled Natural Earth map and works offline. Zoom in or choose **Layers → Street map** for the detailed CARTO layers shared with the calendar. The layer menu also changes the street map theme. Detailed tiles, place search and external directions require an internet connection.
+The world overview uses a bundled Natural Earth map and works offline. Zoom in or choose **Layers → Street map** for the detailed CARTO layers shared with the calendar. The layer menu also lets you switch to Voyager. Its tiles remain light in either theme. The atlas zooms to level 24. Above level 18 it enlarges the existing tiles as routes and pins spread farther apart. Detailed tiles, place search and external directions require an internet connection.
 
 Sample photography from Unsplash includes [San Francisco](https://images.unsplash.com/photo-1449034446853-66c86144b0ad), [Fort Point by Mick Haupt](https://unsplash.com/photos/2Or2s-0OcPE), [Machu Picchu by Lucas Klein](https://unsplash.com/photos/sBG606yt0oQ), [Lisbon by Aayush Gupta](https://unsplash.com/photos/ljhCEaHYWJ8), [Cape Town by Ashley Jurius](https://unsplash.com/photos/53tN_APs-50), [Kyoto](https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e), [Sydney by Nick Jones](https://unsplash.com/photos/mFgjYyCCZD4), [Liguria](https://images.unsplash.com/photo-1516483638261-f4dbaf036963) and [Lake Como by David Vives](https://unsplash.com/photos/Zn2TPX_QupA). Print captions use [Caveat](public/fonts/caveat-OFL.txt).
 

@@ -674,13 +674,12 @@ export default function Journal({ onTimeline, entry }: Props) {
               </div>
             ) : (
               <AtlasMap
-                onPhoto={(stop, origin) => setViewer({ stop, photo: stop.photos[0], origin })}
+                onPhoto={(stop, photo, origin) => setViewer({ stop, photo, origin })}
                 dialogOpen={newTrip || !!viewer}
                 points={points}
                 tripId={trip?.id || null}
                 focus={focus}
                 onSelect={select}
-                onWorld={() => navigate(null)}
                 onPick={adding && trip ? setPicked : undefined}
                 picked={trip ? picked : null}
               />

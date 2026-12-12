@@ -95,7 +95,12 @@ export function stopPreview(map: L.Map, onSelect: (stop: Stop) => void) {
       card.hidden = false;
       const left = Math.max(8, Math.min(point.x - card.offsetWidth / 2, size.x - card.offsetWidth - 8));
       const above = point.y - card.offsetHeight - 14;
-      const top = above >= 8 ? above : Math.max(8, Math.min(point.y + 14, size.y - card.offsetHeight - 8));
+      const below = point.y + 16;
+      const preferBelow = photo && !(overview && stop.place.lat < 0);
+      const top =
+        above >= 8 && !(preferBelow && below + card.offsetHeight < size.y - 8)
+          ? above
+          : Math.max(8, Math.min(below, size.y - card.offsetHeight - 8));
       card.style.left = left + 'px';
       card.style.top = top + 'px';
     };
@@ -103,11 +108,15 @@ export function stopPreview(map: L.Map, onSelect: (stop: Stop) => void) {
     pin.addEventListener('pointerdown', (e) => {
       pointerType = e.pointerType;
     });
-    pin.addEventListener('pointerenter', (e) => {
-      if (e.pointerType !== 'touch') show();
+    // Zooming can move a different pin under a stationary pointer.
+    // Only open a hover preview when the user moves over the pin.
+    pin.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'touch' && !e.buttons) show();
     });
     pin.addEventListener('pointerleave', scheduleClose);
-    pin.addEventListener('focus', show);
+    pin.addEventListener('focus', () => {
+      if (pin.matches(':focus-visible')) show();
+    });
     pin.addEventListener('blur', scheduleClose);
     pin.addEventListener('keydown', (e) => {
       if (e.key === ' ' || e.key === 'Enter') {

@@ -1,5 +1,6 @@
+import { roadRoute } from '../map/roadRoutes.ts';
 import type { LocationData, TimeBlock } from '../types';
-import { minutesToTime } from '../types';
+import { minutesToTime } from '../types.ts';
 
 type Endpoint = 'location' | 'destination';
 export interface Photo {
@@ -27,14 +28,14 @@ export interface Stop {
   photos: Photo[];
   time: string;
 }
-interface Leg {
+export interface Leg {
   from: Stop;
   to: Stop;
   depart: string;
   arrive: string;
   mode?: TimeBlock['transport'];
   minutes: number;
-  geometry: [number, number][];
+  road: ReturnType<typeof roadRoute>;
 }
 
 export function stops(trip: Trip): Stop[] {
@@ -62,16 +63,10 @@ export function connections(points: Stop[]): Leg[] {
   for (let i = 1; i < points.length; i++) {
     const from = points[i - 1],
       to = points[i];
+    // All-trips views concatenate itineraries. Never connect two trips.
+    if (from.trip.id !== to.trip.id) continue;
     const same = from.event.id === to.event.id;
-    const cache = to.event.preciseRouteCache;
-    const matches = (a: LocationData, b: LocationData) =>
-      Math.abs(a.lat - b.lat) < 0.000001 && Math.abs(a.lng - b.lng) < 0.000001;
-    const useCache =
-      cache &&
-      to.event.routeMode === 'precise' &&
-      (!to.event.transport || to.event.transport === 'driving') &&
-      matches(cache.from, from.place) &&
-      matches(cache.to, to.place);
+    const road = roadRoute(to.trip.id, from.place, to.place, from.event.id, to.event);
     const depart = same ? from.event.startMinutes : from.event.endMinutes;
     const arrive = to.endpoint === 'destination' ? to.event.endMinutes : to.event.startMinutes;
     result.push({
@@ -79,14 +74,9 @@ export function connections(points: Stop[]): Leg[] {
       to,
       depart: minutesToTime(depart),
       arrive: minutesToTime(arrive),
-      mode: to.event.transport || (useCache ? 'driving' : undefined),
+      mode: to.event.transport || road?.profile,
       minutes: (to.event.dayIndex - from.event.dayIndex) * 1440 + arrive - depart,
-      geometry: useCache
-        ? cache.coords
-        : [
-            [from.place.lat, from.place.lng],
-            [to.place.lat, to.place.lng],
-          ],
+      road,
     });
   }
   return result;
@@ -94,9 +84,15 @@ export function connections(points: Stop[]): Leg[] {
 export function dateLabel(iso: string, options: Intl.DateTimeFormatOptions) {
   return new Date(iso + 'T12:00:00').toLocaleDateString('en-US', options);
 }
-export function dayLabel(trip: Trip, index: number, format: Intl.DateTimeFormatOptions = {
-  weekday: 'short', month: 'short', day: 'numeric',
-}) {
+export function dayLabel(
+  trip: Trip,
+  index: number,
+  format: Intl.DateTimeFormatOptions = {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  },
+) {
   const date = new Date(trip.startDate + 'T12:00:00');
   date.setDate(date.getDate() + index);
   return date.toLocaleDateString('en-US', format);

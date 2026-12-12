@@ -1,4 +1,5 @@
 import type { Trip, Visit } from './model';
+import paths from './sample-routes.json' with { type: 'json' };
 
 // A read-only journal for an empty library. Its routes use the same stops and dates as a saved trip.
 function visit(
@@ -19,6 +20,7 @@ function visit(
     title,
     description,
     transport,
+    routeMode: transport ? 'precise' : 'simple',
     color: '#aa503d',
     startMinutes: hour * 60,
     endMinutes: (hour + 1) * 60,
@@ -130,10 +132,27 @@ export const samples: Trip[] = [
         'Lake Como',
         46.01,
         9.284,
-        'Varenna by ferry',
-        'An afternoon with no plans beyond catching the last boat back.',
-        'transit',
+        'The drive to Varenna',
+        'We followed the lake road to Varenna and caught the ferry across for lunch.',
+        'driving',
       ),
     ],
   },
 ];
+
+// OSRM paths are keyed by arrival stop. The samples never need an online routing request.
+const roads: Record<string, number[][]> = {
+  'golden-gate': paths.walk,
+  'lake-como': paths.drive,
+};
+for (const { events } of samples) {
+  events.forEach((stop, i) => {
+    if (!i || !stop.transport || stop.transport === 'transit') return;
+    stop.preciseRouteCache = {
+      from: events[i - 1].location!,
+      to: stop.location!,
+      profile: stop.transport,
+      coords: roads[stop.id] as [number, number][],
+    };
+  });
+}
