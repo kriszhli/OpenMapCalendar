@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "open-map-calendar": {
+      "command": "node",
+      "args": ["scripts/calendar-mcp.js"]
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # Open Map Calendar
 
-A local-first trip calendar with a photo atlas and an editable timeline. Follow your route from stop to stop, pin photos to each place and revisit your trips on the map. You can drag an event onto the timeline yourself or ask an external agent to schedule it. Both write to the same calendar.
+A local-first trip calendar with a photo atlas and an editable timeline. Follow your route from stop to stop, pin photos to each place and revisit your trips on the map. Ask an agent to plan a trip, adjust its route or attach photos. The agent and browser work on the same journal.
 
 ![The travel atlas with six pinned prints and routes from San Francisco to Sydney](docs/screenshots/atlas.jpg)
 
@@ -49,7 +49,9 @@ The Node server reads `CARTO_API_KEY` from its environment or the gitignored `.e
 
 ## Connect an agent
 
-An agent working in this checkout can follow [AGENTS.md](AGENTS.md) and use HTTP immediately. For an MCP client, start the API as above, then register the following local stdio server. Replace the path with the absolute path to this checkout. `OPENMAPCALENDAR_URL` can override the default API address if you run it elsewhere.
+Shell agents can use [AGENTS.md](AGENTS.md) and HTTP immediately. MCP is optional. Both interfaces use the running API and work with the browser closed. The app needs no model API key.
+
+For MCP, start the app, then enable the project [MCP configuration](.mcp.json) in a client that launches commands from the repository root. For other clients, add this server to their settings with the absolute script path and reconnect.
 
 ```json
 {
@@ -62,7 +64,21 @@ An agent working in this checkout can follow [AGENTS.md](AGENTS.md) and use HTTP
 }
 ```
 
-The tools are `list_calendars`, `create_calendar`, `list_events` and `add_event`. For example, ask a connected agent “Add a train to Albany to my November trip on November 20, 2026, from 9 to 11 AM.” The agent can select the calendar by ID, check its schedule and return the saved event. The browser can be closed throughout.
+The bridge connects to `http://127.0.0.1:3000`. Set `OPENMAPCALENDAR_URL` in the MCP process only if you run the API elsewhere. Choose a trusted server because uploads go there. Call `list_calendars` to check the connection.
+
+### Ask an agent
+
+- “Find my November trip and check whether I have two free hours after the train to Albany.”
+- “Move the museum visit to 2–4 PM on the same day, keep the notes and photos, and set travel to walking.”
+- “Find the sunset shot in my photo inbox, attach it to the arrival pin for the ferry and show me the saved photo.”
+
+The [tool and HTTP reference](AGENTS.md) covers trips, timeline settings, event search, notes, map pins, travel modes and photos. For a new place the agent needs verified coordinates. Event and photo saves return an `appPath` that opens the pin, timeline or photo in the web app. Trip links also accept `&view=photos` or `&view=calendar`.
+
+### Choose photos for MCP
+
+Create a `photo-inbox/` folder in this checkout and copy in only the images you want available to the agent. Or set `OPENMAPCALENDAR_PHOTO_DIR` in the MCP process to a dedicated absolute folder. The inbox is ignored by Git. MCP reads regular files directly inside it and leaves the originals untouched. Nothing imports automatically.
+
+`list_photo_inbox` returns names. `view_photo` lets the agent see a small preview using a staged filename or a saved photo ID. Previews and calendar details may be processed by your agent's model provider. `add_photo` sends the original directly to the calendar API. A shell agent with permission to read a supplied file can upload it directly using HTTP without an inbox.
 
 ## Use HTTP directly
 
@@ -89,6 +105,22 @@ curl -fsS "$api/api/calendars/CALENDAR_ID/events"
 - The timeline expands its hours and can extend forward to 31 days from its start. An empty calendar can start over on a more distant or earlier event date. A populated calendar returns HTTP 422 for a date outside that span. Existing events keep their dates. Overlapping events are allowed.
 - A new event returns HTTP 201 with its calendar ID, revision and saved event. Repeating the same payload and UUID returns HTTP 200 and the same event. Reusing an existing UUID for different details returns HTTP 409. Invalid fields return HTTP 400 and an unknown calendar returns HTTP 404.
 
+For a targeted edit, use the latest revision from `GET /api/calendars/CALENDAR_ID/events`. Here the revision is 3. An edit changes only the supplied fields. A stale revision returns HTTP 412. Reread before retrying.
+
+```sh
+event="$api/api/calendars/CALENDAR_ID/events/$event_id"
+curl -fsS "$event" -X PATCH -H 'Content-Type: application/json' -H 'If-Match: "3"' \
+  -d '{"description":"Meet by the clock","transport":"transit","location":{"name":"Penn Station","lat":40.75,"lng":-73.99}}'
+```
+
+Use the returned revision for the upload. Choose `location` for the start pin or `destination` for the arrival pin. Reuse the photo UUID when retrying the same bytes and stop.
+
+```sh
+photo_id=$(node -p "crypto.randomUUID()")
+curl -fsS "$event/location/photos" -H 'Content-Type: image/jpeg' -H 'If-Match: "4"' \
+  -H "Idempotency-Key: $photo_id" --data-binary @station.jpg
+```
+
 ## Development
 
-`npm test` runs event validation and a real MCP-to-HTTP integration test in a temporary calendar directory. `npm run lint` checks the source. `npm run build` type-checks the frontend and creates the production bundle.
+`npm test` runs validation and real MCP-to-HTTP tests against disposable calendar directories. `npm run lint` checks the source. `npm run build` type-checks the frontend and creates the production bundle.

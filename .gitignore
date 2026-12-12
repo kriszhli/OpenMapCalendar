@@ -26,3 +26,4 @@ dist-ssr
 # Personal local data
 calendar-data.json
 calendars/
+photo-inbox/

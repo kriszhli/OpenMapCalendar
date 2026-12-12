@@ -19,6 +19,10 @@ export default defineConfig({
   },
   server: {
     host: process.env.HOST || '127.0.0.1',
+    // Keep Vite's default exclusions and serve private media only via the API.
+    fs: {
+      deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/calendar-data.json', '**/calendars/**', '**/photo-inbox/**'],
+    },
     proxy: {
       '/api': {
         target: `http://127.0.0.1:${process.env.PORT || 3000}`,
