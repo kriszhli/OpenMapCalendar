@@ -23,7 +23,7 @@ export function enableWheelZoom(map: L.Map) {
     if (goal === undefined) return;
     const offset = pointer.subtract(map.getSize().divideBy(2));
     const center = map.unproject(map.project(anchor, goal).subtract(offset), goal);
-    map.flyTo(center, goal, { animate: motion(), duration: 0.18 });
+    map.flyTo(center, goal, { animate: motion(), duration: 0.12 });
   };
   const wheel = (e: WheelEvent) => {
     const delta = L.DomEvent.getWheelDelta(e);
@@ -32,7 +32,10 @@ export function enableWheelZoom(map: L.Map) {
     const next = map.mouseEventToContainerPoint(e);
     if (goal === undefined || !next.equals(pointer)) anchor = map.containerPointToLatLng(next);
     pointer = next;
-    const z = (goal ?? map.getZoom()) + delta / (e.ctrlKey ? 65 : 155);
+    // Trackpads send pixel deltas, with Ctrl set for a pinch. Preserve
+    // the existing step size for wheels that report lines or pages.
+    const pixelsPerLevel = e.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? (e.ctrlKey ? 32 : 80) : 155;
+    const z = (goal ?? map.getZoom()) + delta / pixelsPerLevel;
     goal = Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), z));
     if (!frame) frame = requestAnimationFrame(move);
   };

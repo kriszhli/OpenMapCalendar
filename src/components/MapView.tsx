@@ -79,6 +79,8 @@ const MapView: React.FC<MapViewProps> = ({
             zoomControl: true,
             attributionControl: true,
             scrollWheelZoom: false,
+            wheelPxPerZoomLevel: 36,
+            wheelDebounceTime: 25,
             touchZoom: false,
             zoomSnap: 1,
             zoomDelta: 1,
