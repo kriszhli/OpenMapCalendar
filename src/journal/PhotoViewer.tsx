@@ -36,16 +36,20 @@ export default function PhotoViewer({ items, initial, origin, onClose, onSelect,
   const closeButton = useRef<HTMLButtonElement>(null);
   const print = useRef<HTMLElement>(null);
   const touch = useRef<Touch | null>(null);
-  const [current, setCurrent] = useState(initial);
+  const [photoId, setPhotoId] = useState(initial.photo.id);
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [closing, setClosing] = useState(false);
   const [imageError, setImageError] = useState(false);
-  const { photo, stop } = current;
-  const index = items.findIndex((item) => item.photo.id === photo.id);
+  const index = items.findIndex((item) => item.photo.id === photoId);
+  const { photo, stop } = items[index] ?? initial;
   const canPage = items.length > 1 && index >= 0;
   const busy = deleting || closing;
   const direction = useRef(0);
+
+  useLayoutEffect(() => {
+    if (index < 0 && !deleting) onClose();
+  }, [index, deleting, onClose]);
 
   useLayoutEffect(() => {
     const el = dialog.current!;
@@ -93,7 +97,7 @@ export default function PhotoViewer({ items, initial, origin, onClose, onSelect,
     direction.current = delta;
     setImageError(false);
     setError('');
-    setCurrent(items[(index + delta + items.length) % items.length]);
+    setPhotoId(items[(index + delta + items.length) % items.length].photo.id);
   }
 
   async function remove() {

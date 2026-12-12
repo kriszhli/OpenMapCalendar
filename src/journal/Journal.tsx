@@ -22,8 +22,16 @@ import { modeLabels, localDateString, minutesToTime } from '../types';
 import PlaceFinder from './PlaceFinder';
 import AtlasMap from './AtlasMap';
 import PhotoViewer from './PhotoViewer';
-import { connections, dateLabel, dayLabel, directions, stops, type Photo, type Stop, type Trip } from './model';
-import { samples } from './samples';
+import {
+  connections,
+  dateLabel,
+  dayLabel,
+  directions,
+  stops,
+  type Photo,
+  type Stop,
+  type Trip,
+} from './model';
 import './journal.css';
 
 async function request(url: string, options?: RequestInit) {
@@ -43,14 +51,16 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Please try 
 const dateRange = (trip: Trip) =>
   dateLabel(trip.startDate, { month: 'short', day: 'numeric', year: 'numeric' });
 type Coordinates = { lat: number; lng: number };
-type Props = { onTimeline: (id?: string) => void; initialTrip: string | null };
+type Props = { onTimeline: (id?: string) => void; entry: URLSearchParams };
 
 function connectionTime(minutes: number) {
   const total = Math.abs(minutes);
   const days = Math.floor(total / 1440);
   const hours = Math.floor((total % 1440) / 60);
   const rest = total % 60;
-  const duration = [days && days + 'd', hours && hours + 'h', rest && rest + ' min'].filter(Boolean).join(' ');
+  const duration = [days && days + 'd', hours && hours + 'h', rest && rest + ' min']
+    .filter(Boolean)
+    .join(' ');
   return (duration || '0 min') + (minutes < 0 ? ' overlap' : ' available');
 }
 
@@ -74,14 +84,14 @@ function Dialog({ title, close, children }: { title: string; close: () => void; 
   );
 }
 
-export default function Journal({ onTimeline, initialTrip }: Props) {
-  const [data, setData] = useState<Trip[] | null>(null);
-  const [id, setId] = useState<string | null>(initialTrip);
-  const [wall, setWall] = useState(false);
+export default function Journal({ onTimeline, entry }: Props) {
+  const [data, setData] = useState<{ trips: Trip[]; demo: boolean } | null>(null);
+  const [id, setId] = useState(entry.get('trip'));
+  const [wall, setWall] = useState(entry.get('view') === 'photos');
   const [indexOpen, setIndexOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const [focus, setFocus] = useState<{ key: string; place: Coordinates } | null>(null);
-  const selectedKey = focus?.key;
+  const [selection, setSelection] = useState<{ key: string } | null>(null);
+  const selectedKey = selection?.key;
   const currentStop = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (selectedKey)
@@ -98,8 +108,7 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
   const [viewer, setViewer] = useState<{
     photo: Photo;
     stop: Stop;
-    origin: HTMLElement;
-    stack?: Stop[];
+    origin: HTMLElement | null;
   } | null>(null);
   const version = useRef(0);
   const etag = useRef('');
@@ -112,19 +121,34 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
     if (response.status === 304) return;
     if (!response.ok) throw new Error('Could not load the travel atlas.');
     const result: Trip[] = await response.json();
+    const demo = result.length === 0;
+    const trips = demo ? (await import('./samples')).samples : result;
     if (seq === version.current) {
+      if (!etag.current && entry.has('trip')) {
+        const trip = trips.find((t) => t.id === entry.get('trip'));
+        const pins = trip ? stops(trip) : [];
+        const stop = entry.has('photo')
+          ? pins.find((s) => s.photos.some((p) => p.id === entry.get('photo')))
+          : pins.find((s) => s.event.id === entry.get('event') && s.endpoint === entry.get('endpoint'));
+        if (stop) {
+          setSelection({ key: stop.key });
+          const photo = stop.photos.find((p) => p.id === entry.get('photo'));
+          if (photo) setViewer({ stop, photo, origin: null });
+        } else if (!trip || entry.has('photo') || entry.has('event')) {
+          setError('This link no longer matches a saved trip, pin or photo.');
+        }
+      }
       etag.current = response.headers.get('ETag') || '';
-      setData(result);
+      setData({ trips, demo });
     }
-  }, []);
+  }, [entry]);
   useEffect(() => {
     const update = () => refresh().catch((e) => setError(messageOf(e)));
     void update();
     const timer = window.setInterval(update, 5000);
     return () => window.clearInterval(timer);
   }, [refresh]);
-  const demo = data?.length === 0;
-  const trips = demo ? samples : data;
+  const { trips, demo } = data ?? {};
   const trip = trips?.find((t) => t.id === id);
   const filtered = useMemo(
     () =>
@@ -140,6 +164,13 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
     [trips, search],
   );
   const points = useMemo(() => (trip ? [trip] : filtered).flatMap(stops), [trip, filtered]);
+  // Follow a moved stop without recentering the map on unrelated edits.
+  const { lat, lng } = points.find((s) => s.key === selectedKey)?.place ?? {};
+  const focus = useMemo(
+    () =>
+      selection && lat !== undefined && lng !== undefined ? { ...selection, place: { lat, lng } } : null,
+    [selection, lat, lng],
+  );
   const legs = useMemo(() => connections(trip ? points : []), [points, trip]);
   const collection = useMemo(
     () => points.flatMap((stop) => stop.photos.map((photo) => ({ photo, stop }))),
@@ -148,7 +179,7 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
   const navigate = (next: string | null) => {
     setId(next);
     setIndexOpen(false);
-    setFocus(null);
+    setSelection(null);
     setAdding(false);
     setPicked(null);
     setSearch('');
@@ -156,7 +187,7 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
   };
   const select = (stop: Stop) => {
     if (trip?.id !== stop.trip.id) navigate(stop.trip.id);
-    setFocus({ key: stop.key, place: stop.place });
+    setSelection({ key: stop.key });
     setWall(false);
   };
   async function createTrip(form: HTMLFormElement) {
@@ -206,7 +237,7 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
       await refresh();
       setAdding(false);
       setPicked(null);
-      setFocus({ key: JSON.stringify([trip.id, saved.event.id, 'location']), place: picked });
+      setSelection({ key: JSON.stringify([trip.id, saved.event.id, 'location']) });
       retryId.current = '';
     } catch (e) {
       setError(messageOf(e));
@@ -237,7 +268,9 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
     setBusy(true);
     setError('');
     try {
-      const [tripId, eventId, endpoint] = [stop.trip.id, stop.event.id, stop.endpoint].map(encodeURIComponent);
+      const [tripId, eventId, endpoint] = [stop.trip.id, stop.event.id, stop.endpoint].map(
+        encodeURIComponent,
+      );
       for (const file of files) {
         if (file.size > 16 * 1024 * 1024) throw new Error(file.name + ' exceeds the 16 MB limit.');
         await request('/api/calendars/' + tripId + '/events/' + eventId + '/' + endpoint + '/photos', {
@@ -545,7 +578,9 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
                           </div>
                         );
                       })}
-                    {!event.location && !event.destination && <span className="muted">No mapped location</span>}
+                    {!event.location && !event.destination && (
+                      <span className="muted">No mapped location</span>
+                    )}
                   </div>
                 ))}
               </>
@@ -629,15 +664,15 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
               </div>
             ) : (
               <AtlasMap
-                onPhoto={(stop, origin, stack) => setViewer({ stop, photo: stop.photos[0], origin, stack })}
+                onPhoto={(stop, origin) => setViewer({ stop, photo: stop.photos[0], origin })}
                 dialogOpen={newTrip || !!viewer}
                 points={points}
                 tripId={trip?.id || null}
                 focus={focus}
                 onSelect={select}
                 onWorld={() => navigate(null)}
-                onPick={adding ? setPicked : undefined}
-                picked={picked}
+                onPick={adding && trip ? setPicked : undefined}
+                picked={trip ? picked : null}
               />
             )}
           </section>
@@ -669,11 +704,7 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
       )}
       {viewer && (
         <PhotoViewer
-          items={
-            viewer.stack
-              ? viewer.stack.flatMap((stop) => stop.photos.map((photo) => ({ stop, photo })))
-              : collection
-          }
+          items={collection.filter(({ stop }) => stop.trip.id === viewer.stop.trip.id)}
           initial={viewer}
           origin={viewer.origin}
           onClose={() => setViewer(null)}

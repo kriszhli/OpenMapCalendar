@@ -78,9 +78,12 @@ interface SyncSession {
   busy: boolean;
 }
 
+// Agent links only select a view. Opening a URL never schedules or edits anything.
+const entry = new URLSearchParams(window.location.search);
+
 function App() {
-  const [screen, setScreen] = useState<'atlas' | 'calendar'>('atlas');
-  const [atlasTrip, setAtlasTrip] = useState<string | null>(null);
+  const [screen, setScreen] = useState<'atlas' | 'calendar'>(entry.get('view') === 'calendar' ? 'calendar' : 'atlas');
+  const [atlasEntry, setAtlasEntry] = useState(entry);
   const [isLoaded, setIsLoaded] = useState(false);
   const [numDays, setNumDays] = useState(5);
   const [startDate, setStartDate] = useState(new Date());
@@ -107,25 +110,44 @@ function App() {
     setEvents(state.events);
   }, []);
 
+  const clearCalendar = useCallback(() => {
+    sessionRef.current = null;
+    setCurrentCalendarId(null);
+    setCurrentCalendarName('');
+    applyCalendarState(DEFAULT_CALENDAR_STATE);
+    setShowCalendarManager(true);
+  }, [applyCalendarState]);
+
   // Load a specific calendar by ID
   const loadCalendar = useCallback(async (calId: string) => {
     const seq = ++loadSeqRef.current;
     try {
       const res = await fetch(`/api/calendars/${calId}`);
+      if (seq !== loadSeqRef.current) return;
+      if (res.status === 404) {
+        if (sessionRef.current?.id === calId) clearCalendar();
+        else setShowCalendarManager(true);
+        return;
+      }
       if (!res.ok) throw new Error('Failed to load');
       const data = await res.json();
       const parsed = parseCalendarResponse(data);
       if (seq !== loadSeqRef.current) return;
       sessionRef.current = { id: calId, base: parsed.state, desired: parsed.state, revision: parsed.revision, busy: false };
       applyCalendarState(parsed.state);
+      if (entry.get('trip') === calId && entry.has('event')) {
+        const target = Object.values(parsed.state.events).flat().find(e => e.id === entry.get('event'));
+        if (target) setDayViewIndex(target.dayIndex);
+      }
       setCurrentCalendarId(calId);
       setCurrentCalendarName(data.name || 'Untitled');
+      setShowCalendarManager(false);
     } catch (err) {
       if (seq !== loadSeqRef.current) return;
       console.error('Failed to load calendar:', err);
       setShowCalendarManager(true);
     }
-  }, [applyCalendarState]);
+  }, [applyCalendarState, clearCalendar]);
 
   // On mount: check what calendars exist
   useEffect(() => {
@@ -135,7 +157,8 @@ function App() {
         return res.json();
       })
       .then((list: { id: string }[]) => {
-        const target = list[0];
+        const requested = entry.get('trip');
+        const target = requested ? list.find(cal => cal.id === requested) : list[0];
         if (target) return loadCalendar(target.id);
         setShowCalendarManager(true);
       })
@@ -160,8 +183,14 @@ function App() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ state: submitted, baseState: session.base, baseRevision: session.revision }),
         } : undefined);
+        if (res.status === 404) {
+          if (sessionRef.current === session) clearCalendar();
+          return;
+        }
         if (!res.ok) throw new Error(`Calendar sync failed (HTTP ${res.status})`);
-        const parsed = parseCalendarResponse(await res.json());
+        const data = await res.json();
+        if (sessionRef.current === session && data.name) setCurrentCalendarName(data.name);
+        const parsed = parseCalendarResponse(data);
         if (session.desired !== submitted) {
           if (dirty) {
             session.base = submitted;
@@ -180,7 +209,7 @@ function App() {
     } finally {
       session.busy = false;
     }
-  }, [applyCalendarState]);
+  }, [applyCalendarState, clearCalendar]);
 
   useLayoutEffect(() => {
     const session = sessionRef.current;
@@ -276,7 +305,7 @@ function App() {
 
   const handleSelectCalendar = useCallback(async (id: string) => {
     await loadCalendar(id);
-    setShowCalendarManager(false);
+    setScreen('calendar');
   }, [loadCalendar]);
 
   const handleCreateCalendar = useCallback(async (name: string) => {
@@ -289,7 +318,6 @@ function App() {
       if (!res.ok) throw new Error('Failed to create');
       const data = await res.json();
       await loadCalendar(data.id);
-      setShowCalendarManager(false);
     } catch (err) {
       console.error('Failed to create calendar:', err);
     }
@@ -312,34 +340,19 @@ function App() {
 
   const handleDeleteCalendarFromManager = useCallback(async (id: string) => {
     try {
-      await fetch(`/api/calendars/${id}`, { method: 'DELETE' });
-      if (id === currentCalendarId) {
-        sessionRef.current = null;
-        setCurrentCalendarId(null);
-        setCurrentCalendarName('');
-        applyCalendarState(DEFAULT_CALENDAR_STATE);
-      }
+      const res = await fetch(`/api/calendars/${id}`, { method: 'DELETE' });
+      if (!res.ok && res.status !== 404) throw new Error('Failed to delete calendar');
+      if (sessionRef.current?.id === id) clearCalendar();
     } catch (err) {
       console.error('Failed to delete calendar:', err);
     }
-  }, [currentCalendarId, applyCalendarState]);
+  }, [clearCalendar]);
 
   const handleDeleteCurrentCalendar = useCallback(async () => {
     if (!currentCalendarId) return;
     const confirmed = window.confirm(`Delete "${currentCalendarName}"? This action cannot be undone.`);
-    if (!confirmed) return;
-
-    try {
-      await fetch(`/api/calendars/${currentCalendarId}`, { method: 'DELETE' });
-      sessionRef.current = null;
-      setCurrentCalendarId(null);
-      setCurrentCalendarName('');
-      applyCalendarState(DEFAULT_CALENDAR_STATE);
-      setShowCalendarManager(true);
-    } catch (err) {
-      console.error('Failed to delete calendar:', err);
-    }
-  }, [currentCalendarId, currentCalendarName, applyCalendarState]);
+    if (confirmed) await handleDeleteCalendarFromManager(currentCalendarId);
+  }, [currentCalendarId, currentCalendarName, handleDeleteCalendarFromManager]);
 
   const mapEvents = useMemo(() => {
     if (viewMode === 'day') {
@@ -353,10 +366,10 @@ function App() {
 
   if (screen === 'atlas') {
     return (
-      <Journal initialTrip={atlasTrip} onTimeline={async id => {
+      <Journal entry={atlasEntry} onTimeline={async id => {
         const target = id || currentCalendarId;
         if (target) await loadCalendar(target);
-        setShowCalendarManager(!target);
+        else setShowCalendarManager(true);
         setScreen('calendar');
       }} />
     );
@@ -383,7 +396,7 @@ function App() {
   return (
     <AppShell>
       <button className="return-atlas" onClick={() => {
-        setAtlasTrip(currentCalendarId);
+        setAtlasEntry(new URLSearchParams(currentCalendarId ? { trip: currentCalendarId } : {}));
         setScreen('atlas');
       }}>
         <Globe2 /> Travel atlas
