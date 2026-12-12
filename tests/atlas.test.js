@@ -1,7 +1,43 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { nearestStops, routeCopies } from '../src/journal/atlasProjection.ts';
+import { connections, stops } from '../src/journal/model.ts';
 import { spreadPrints } from '../src/journal/printLayout.ts';
+import { samples } from '../src/journal/samples.ts';
+
+test('the Bay Area sample closes its loop with continuous offline walking and driving paths', async () => {
+  const trip = samples.find((t) => t.id === 'bay-area');
+  const pins = stops(trip);
+  const legs = connections(pins);
+  assert.equal(pins.length, 18);
+  assert.deepEqual(pins[0].place, pins.at(-1).place);
+  assert.notEqual(pins[0].key, pins.at(-1).key);
+  assert.equal(legs.length, pins.length - 1);
+  assert.deepEqual(new Set(legs.map((leg) => leg.mode)), new Set(['walking', 'driving']));
+  for (const leg of legs) {
+    assert.ok(leg.minutes > 0);
+    const path = leg.road.cached;
+    assert.ok(path.length > 2);
+    assert.equal(await leg.road.load(), path);
+    assert.deepEqual(path[0], [leg.from.place.lat, leg.from.place.lng]);
+    assert.deepEqual(path.at(-1), [leg.to.place.lat, leg.to.place.lng]);
+  }
+});
+
+test('sample stacks have unique photo IDs, local thumbnails and originals, and no inter-trip legs', () => {
+  const pins = samples.flatMap(stops);
+  const photos = pins.flatMap((stop) => stop.photos);
+  assert.equal(new Set(photos.map((p) => p.id)).size, photos.length);
+  assert.equal(connections(pins).length, pins.length - samples.length);
+  const bay = pins.filter((s) => s.trip.id === 'bay-area');
+  assert.equal(bay.flatMap((s) => s.photos).length, 22);
+  assert.ok(bay.some((s) => s.photos.length > 1));
+  for (const { thumb, url } of photos) {
+    assert.ok(existsSync('public' + thumb), thumb);
+    assert.ok(existsSync('public' + url), url);
+  }
+});
 
 test('the pins and the route stay together when the map wraps across the Pacific', () => {
   const stops = [{ place: { lat: 20, lng: 177 } }, { place: { lat: 21, lng: -179 } }];

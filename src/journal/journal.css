@@ -735,8 +735,10 @@
   color: var(--quiet);
 }
 
-.journal-backup {
+.library-links {
   margin-top: auto;
+}
+.library-links a {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -744,6 +746,9 @@
   font-size: 13px;
   padding: 8px 0;
   text-decoration: none;
+}
+.library-links a:hover {
+  color: var(--ink);
 }
 
 .stop-mode {

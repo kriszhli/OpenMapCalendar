@@ -85,7 +85,8 @@ function Dialog({ title, close, children }: { title: string; close: () => void; 
 
 export default function Journal({ onTimeline, entry }: Props) {
   const [data, setData] = useState<{ trips: Trip[]; demo: boolean } | null>(null);
-  const [id, setId] = useState(entry.get('trip'));
+  const sample = useRef(entry.get('sample'));
+  const [id, setId] = useState(entry.get('sample') ?? entry.get('trip'));
   const [wall, setWall] = useState(entry.get('view') === 'photos');
   const [indexOpen, setIndexOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -120,11 +121,11 @@ export default function Journal({ onTimeline, entry }: Props) {
     if (response.status === 304) return;
     if (!response.ok) throw new Error('Could not load the travel atlas.');
     const result: Trip[] = await response.json();
-    const demo = result.length === 0;
+    const demo = result.length === 0 || !!sample.current;
     const trips = demo ? (await import('./samples')).samples : result;
     if (seq === version.current) {
-      if (!etag.current && entry.has('trip')) {
-        const trip = trips.find((t) => t.id === entry.get('trip'));
+      if (!etag.current && (entry.has('trip') || sample.current)) {
+        const trip = trips.find((t) => t.id === (sample.current ?? entry.get('trip')));
         const pins = trip ? stops(trip) : [];
         const stop = entry.has('photo')
           ? pins.find((s) => s.photos.some((p) => p.id === entry.get('photo')))
@@ -198,6 +199,7 @@ export default function Journal({ onTimeline, entry }: Props) {
         '/api/calendars',
         post({ name: values.get('name'), startDate: values.get('date') }),
       );
+      sample.current = null;
       await refresh();
       navigate(cal.id);
       setWall(false);
@@ -640,10 +642,21 @@ export default function Journal({ onTimeline, entry }: Props) {
                   <p className="journal-empty">{data === null ? 'Loading trips…' : 'No matching trips.'}</p>
                 )}
                 {data && !demo && (
-                  <a className="journal-backup" href="/api/journal/backup" download="journal.sqlite">
-                    <Download size={16} />
-                    Back up journal
-                  </a>
+                  <footer className="library-links">
+                    <a href="/?sample=bay-area">
+                      <FoldedMap size={16} /> Explore the Bay Area sample
+                    </a>
+                    <a href="/api/journal/backup" download="journal.sqlite">
+                      <Download size={16} /> Back up journal
+                    </a>
+                  </footer>
+                )}
+                {demo && entry.has('sample') && (
+                  <footer className="library-links">
+                    <a href="/">
+                      <ArrowLeft size={16} /> Return to my atlas
+                    </a>
+                  </footer>
                 )}
               </>
             )}

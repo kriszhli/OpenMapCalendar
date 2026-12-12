@@ -19,7 +19,9 @@ In Calendar Manager, create or select a calendar. Choose its start date, hours a
 
 ## Explore the travel atlas
 
-The atlas opens on a world map of your trips. Red cords connect the visible pushpins in itinerary order. Zoom in to follow roads and paths. A fresh install shows two read-only sample journeys until you create your first trip.
+The atlas opens on a world map of your trips. Red cords connect the visible pushpins in itinerary order. Zoom in to follow roads and paths. A fresh install shows three read-only sample journeys until you create your first trip.
+
+Try the [Bay Area loop](http://localhost:5173/?sample=bay-area) or choose **All trips → Explore the Bay Area sample** in an existing library. Follow 18 stops and 22 photos over four days. Zoom in on Pier 7 to separate the waterfront stops and see the first and last visits at the same pin. Zoom out to merge the prints again. The [sample photos and paths](docs/bay-area.md) are bundled separately from your journal.
 
 - Select a stack or a world map print to zoom to its route. The photos spread out around their stops, with times and travel modes along the way. Choose **Back to map** or press **Escape** to restore your previous view.
 - Select an individual print up close to see the original and its journal note. Swipes, arrows and the viewer buttons cycle through that trip alone, even from the combined photo wall. **View stop** takes you to that entry in the itinerary.
