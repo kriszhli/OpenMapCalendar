@@ -41,6 +41,7 @@ const CalendarManager: React.FC<CalendarManagerProps> = ({
         try {
             if (!background) setLoading(true);
             const res = await fetch('/api/calendars');
+            if (!res.ok) throw new Error('Failed to list calendars');
             const data: CalendarEntry[] = await res.json();
             setCalendars(data);
         } catch {

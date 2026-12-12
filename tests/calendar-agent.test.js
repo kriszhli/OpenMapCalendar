@@ -76,6 +76,10 @@ test('an external MCP client and a stale browser save share durable events', asy
     assert.deepEqual(names, ['add_event', 'create_calendar', 'list_calendars', 'list_events']);
     const [legacy] = await value('list_calendars');
     assert.equal(legacy.startDate, '2026-10-31');
+    // The old implicit target could overwrite a different trip after another client saved.
+    for (const method of ['GET', 'POST']) {
+        assert.equal((await fetch(api.url + '/api/calendar', { method })).status, 404);
+    }
     const { id: calendarId } = await value('create_calendar', { name: 'Train trip', startDate: state.startDate });
     const path = '/api/calendars/' + calendarId;
     const browser = await (await fetch(api.url + path)).json();

@@ -121,7 +121,9 @@ function App() {
       setCurrentCalendarId(calId);
       setCurrentCalendarName(data.name || 'Untitled');
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       console.error('Failed to load calendar:', err);
+      setShowCalendarManager(true);
     }
   }, [applyCalendarState]);
 
@@ -132,32 +134,17 @@ function App() {
         if (!res.ok) throw new Error('Failed to list');
         return res.json();
       })
-      .then((list: { id: string; name: string; updatedAt: string }[]) => {
-        if (list.length === 0) {
-          setShowCalendarManager(true);
-          setIsLoaded(true);
-        } else {
-          const mostRecent = list[0];
-          loadCalendar(mostRecent.id).then(() => setIsLoaded(true));
-        }
+      .then((list: { id: string }[]) => {
+        const target = list[0];
+        if (target) return loadCalendar(target.id);
+        setShowCalendarManager(true);
       })
       .catch((err) => {
         console.error('Failed to list calendars:', err);
-        fetch('/api/calendar')
-          .then((res) => {
-            if (!res.ok) throw new Error('Failed to load');
-            return res.json();
-          })
-          .then((data) => {
-            const parsed = parseCalendarResponse(data);
-            applyCalendarState(parsed.state);
-          })
-          .catch((err2) => {
-            console.error('Failed to load calendar data:', err2);
-          })
-          .finally(() => setIsLoaded(true));
-      });
-  }, [applyCalendarState, loadCalendar]);
+        setShowCalendarManager(true);
+      })
+      .finally(() => setIsLoaded(true));
+  }, [loadCalendar]);
 
   // One request per calendar at a time. If the user edits during a save,
   // send their next delta against the snapshot they actually edited.

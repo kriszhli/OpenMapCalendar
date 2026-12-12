@@ -267,33 +267,6 @@ app.post('/api/calendars/:id/events', (req, res) => {
     res.status(result.status).json({ calendarId: cal.id, revision: saved.revision, event: result.event });
 });
 
-// ─── Legacy endpoints (backwards compat) ───
-app.get('/api/calendar', (req, res) => {
-    // Return the first (most recent) calendar or default
-    const list = calendars.list();
-    if (list.length > 0) {
-        const cal = calendars.get(list[0].id);
-        return res.json({ state: cal.state, revision: cal.revision });
-    }
-    res.json({ state: DEFAULT_STATE, revision: 0 });
-});
-
-app.post('/api/calendar', (req, res) => {
-    // Save to the first (most recent) calendar
-    const list = calendars.list();
-    if (list.length === 0) {
-        return res.status(404).json({ error: 'No calendars exist' });
-    }
-    const cal = calendars.get(list[0].id);
-    try {
-        const incoming = normalizeState(req.body?.state ?? req.body);
-        const saved = saveState(cal, incoming);
-        res.json({ success: true, state: saved.state, revision: saved.revision });
-    } catch (err) {
-        res.status(500).json({ error: 'Failed to save data' });
-    }
-});
-
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Unknown API route' }));
 app.use('/api', (err, _req, res, _next) => {
     res.status(err.status || 500).json({ error: err.status === 400 ? 'Invalid JSON request' : 'Calendar request failed' });
