@@ -1,5 +1,31 @@
 type Point = { x: number; y: number };
 
+type Stack = { cover: string; ids: string[] };
+
+// A group can split and absorb a neighbor in the same zoom step. Follow
+// each visible photo by ID, independent of its stop, stack order or size.
+export function printMoves<T extends Stack>(before: T[], after: T[]) {
+  const owners = (stacks: T[]) => {
+    const byPhoto = new Map<string, T>();
+    for (const stack of stacks) {
+      for (const id of stack.ids) byPhoto.set(id, stack);
+    }
+    return byPhoto;
+  };
+  const previous = owners(before);
+  const next = owners(after);
+  const moves: { from: T; to: T; kind: 'split' | 'merge' | 'move' }[] = [];
+  for (const to of after) {
+    const from = previous.get(to.cover);
+    if (from) moves.push({ from, to, kind: from.cover === to.cover ? 'move' : 'split' });
+  }
+  for (const from of before) {
+    const to = next.get(from.cover);
+    if (to && to.cover !== from.cover) moves.push({ from, to, kind: 'merge' });
+  }
+  return moves;
+}
+
 // Work in pixels relative to the usable map area. Offsets from the geographic
 // anchors stay constant during a pan, including prints beyond the viewport.
 export function spreadPrints(

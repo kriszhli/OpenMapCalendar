@@ -31,6 +31,7 @@ import {
   type Expansion,
 } from './atlasCamera';
 import { nearestStops, routeScale, worldIndex } from './atlasProjection';
+import { movePrints, type Print, type PrintFrame } from './printMotion';
 import { stopPreview } from './stopPreview';
 import {
   addExpandedPrints,
@@ -55,7 +56,7 @@ interface Props {
   picked?: Pick<LocationData, 'lat' | 'lng'> | null;
 }
 
-type Detail = Expansion & Pick<Props, 'tripId' | 'focus'> & { keyboard: boolean; unfold: boolean };
+type Detail = Expansion & Pick<Props, 'tripId' | 'focus'> & { focusPhoto?: string; unfold: boolean };
 
 function fit(map: L.Map, points: Stop[], detail: boolean, animate: boolean) {
   const { x, y } = map.getSize();
@@ -103,6 +104,7 @@ export default function AtlasMap({
   const [expansion, setExpansion] = useState<Detail | null>(null);
   const pending = useRef<Detail | null>(null);
   const lastExpansion = useRef<Expansion | null>(null);
+  const previousPrints = useRef<PrintFrame[]>([]);
   const [meridian, setMeridian] = useState(0);
   const [{ zoom, route }, setScale] = useState({ zoom: 2, route: false });
   const [voyager, setVoyager] = useState(() => localStorage.getItem('calendar-basemap') === 'voyager');
@@ -309,6 +311,7 @@ export default function AtlasMap({
           callbacks.current.onSelect(original(stop));
         });
     const displayPhotos = photos && !picking;
+    const prints: Print[] = [];
     const width = printWidth(map);
     const centerKey = active?.key ?? focus?.key;
     // A regional stack can split into smaller stacks as the camera gets closer.
@@ -333,29 +336,18 @@ export default function AtlasMap({
     if (album) {
       groups.push(...groupStops(map, expandedStops, zoom, false, overview, centerKey));
       if (displayPhotos) {
-        addExpandedPrints(
-          layer,
-          map,
-          expandedStops,
-          album.target,
-          lastExpansion.current !== album,
-          (s, photo, el) => callbacks.current.onPhoto(original(s), photo, el),
+        const individual = addExpandedPrints(layer, map, expandedStops, album.target, (s, photo, el) =>
+          callbacks.current.onPhoto(original(s), photo, el),
         );
-        if (album.keyboard && lastExpansion.current !== album) {
-          map
-            .getContainer()
-            .querySelector<HTMLElement>('.print-pin.individual')
-            ?.focus({ preventScroll: true });
-        }
+        prints.push(...individual);
       }
     }
-    lastExpansion.current = album;
     for (const [index, group] of groups.entries()) {
       const { stop, members } = group;
       const stack = stacks?.get(stop.key);
       const expanded = album?.keys.has(stop.key);
-      const count = members.reduce((n, s) => n + s.photos.length, 0);
       if (displayPhotos && stop.photos.length && !expanded) {
+        const ids = members.flatMap((s) => s.photos.map((photo) => photo.id));
         const featured = active?.key === stop.key;
         // Keep a vertical route visible on a short split-screen map by
         // moving the bottom print beside the label when it won't fit below.
@@ -367,13 +359,13 @@ export default function AtlasMap({
           !overview && southern && !below && size.y < 470 && size.x > 190 + 2 * width
             ? L.point((pin.x < size.x / 2 ? 1 : -1) * (90 + width / 2), -width * 0.3)
             : undefined;
-        const zoomIn = count > 1 || (overview && !featured);
-        addPrint(
+        const zoomIn = ids.length > 1 || (overview && !featured);
+        const print = addPrint(
           layer,
           stop,
           {
             index,
-            count,
+            ids,
             width: stack?.width ?? width,
             below,
             board: overview,
@@ -390,13 +382,13 @@ export default function AtlasMap({
             setTour(null);
             const route = routeView(map, members, visible, points, routes);
             const next = groupStops(map, members, route.target.zoom, true, false);
-            const unfold = count <= albumLimit || next.length === 1;
+            const unfold = ids.length <= albumLimit || next.length === 1;
             const view = {
               ...route,
               unfold,
               tripId,
               focus,
-              keyboard: el.matches(':focus-visible'),
+              focusPhoto: el.matches(':focus-visible') ? stop.photos[0].id : undefined,
             };
             // Let the grouped thumbnails load while the camera approaches.
             const covers = unfold
@@ -412,6 +404,7 @@ export default function AtlasMap({
             }
           },
         );
+        prints.push(print);
       }
       const dot = overview || picking;
       const marker = document.createElement('span');
@@ -438,7 +431,16 @@ export default function AtlasMap({
       if (preview) preview.bind(pin, stop, overview);
       else pin.on('click', () => callbacks.current.onPick?.(original(stop).place));
     }
+    const focusPhoto = expansion?.focusPhoto;
+    if (focusPhoto && lastExpansion.current !== expansion) {
+      const owner = prints.find(({ ids }) => ids.includes(focusPhoto));
+      owner?.face.parentElement?.focus({ preventScroll: true });
+    }
+    lastExpansion.current = expansion;
     lastFeatured.current = active?.key;
+    if (map.getContainer().classList.contains('revealing')) previousPrints.current = [];
+    const capture = displayPhotos && !active && motion() ? movePrints(previousPrints.current, prints) : null;
+    previousPrints.current = [];
     if (picked)
       L.circleMarker(picked, {
         pane: 'atlasRoutes',
@@ -448,6 +450,7 @@ export default function AtlasMap({
         fillOpacity: 1,
       }).addTo(layer);
     return () => {
+      previousPrints.current = capture?.() ?? [];
       preview?.remove();
       map.removeLayer(layer);
     };

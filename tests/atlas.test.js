@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { nearestStops, routeCopies, routeScale } from '../src/journal/atlasProjection.ts';
 import { connections, stops } from '../src/journal/model.ts';
-import { spreadPrints } from '../src/journal/printLayout.ts';
+import { printMoves, spreadPrints } from '../src/journal/printLayout.ts';
 import { samples } from '../src/journal/samples.ts';
 
 test('the atlas holds its current view between the two zoom thresholds', () => {
@@ -13,6 +13,50 @@ test('the atlas holds its current view between the two zoom thresholds', () => {
     return route;
   });
   assert.deepEqual(modes, [false, false, true, true, true, true, false, false, true, false]);
+});
+
+test('prints split from and merge into the stack owning each photo', () => {
+  const stack = { cover: 'pier', ids: ['pier', 'skyline', 'return'] };
+  const singles = stack.ids.map((id) => ({ cover: id, ids: [id] })).reverse();
+  const out = printMoves([stack], singles);
+  assert.deepEqual(
+    out.map((m) => m.kind),
+    ['split', 'split', 'move'],
+  );
+  assert.ok(out.every((m) => m.from === stack));
+  const back = printMoves(singles, [stack]);
+  assert.deepEqual(
+    back.map((m) => m.kind),
+    ['move', 'merge', 'merge'],
+  );
+  assert.ok(back.every((m) => m.to === stack));
+
+  // A reversal before the tuck finishes resumes from the moving paper.
+  const halfMerged = singles[0];
+  const reversed = printMoves([stack, halfMerged], singles);
+  assert.equal(reversed[0].from, halfMerged);
+  assert.equal(reversed[0].kind, 'move');
+});
+
+test('a changed grouping can release one cover and absorb another in a single frame', () => {
+  const before = [
+    { cover: 'a', ids: ['a', 'b'] },
+    { cover: 'c', ids: ['c'] },
+  ];
+  const after = [
+    { cover: 'b', ids: ['b', 'c'] },
+    { cover: 'a', ids: ['a'] },
+  ];
+  const moves = printMoves(before, after);
+  assert.deepEqual(
+    moves.map(({ from, to, kind }) => [from.cover, to.cover, kind]),
+    [
+      ['a', 'b', 'split'],
+      ['a', 'a', 'move'],
+      ['c', 'b', 'merge'],
+    ],
+  );
+  assert.deepEqual(printMoves(before, [{ cover: 'd', ids: ['d'] }]), []);
 });
 
 test('the Bay Area sample closes its loop with continuous offline walking and driving paths', async () => {

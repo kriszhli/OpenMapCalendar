@@ -5,6 +5,7 @@ import { addCord } from './atlasCord';
 import { routeAttribution } from '../map/roadRoutes';
 import { routeCopies, worldIndex } from './atlasProjection';
 import { spreadPrints } from './printLayout';
+import type { Print } from './printMotion';
 import { albumLimit, type Camera } from './atlasCamera';
 
 function label(text: string, className = '') {
@@ -169,7 +170,7 @@ const angles = [-7, 5, 6, -5, -6, 5, 4];
 
 interface PrintOptions {
   index: number;
-  count: number;
+  ids: string[];
   width: number;
   below?: boolean;
   board?: boolean;
@@ -177,28 +178,30 @@ interface PrintOptions {
   lift?: boolean;
   offset?: L.Point;
   photo?: Photo;
-  unfold?: boolean;
   zoomIn?: boolean;
 }
 
 export function addPrint(
   layer: L.LayerGroup,
   stop: Stop,
-  { index, count, width, below, board, featured, lift, offset, photo, unfold, zoomIn }: PrintOptions,
+  { index, ids, width, below, board, featured, lift, offset, photo, zoomIn }: PrintOptions,
   open: (origin: HTMLElement) => void,
-) {
+): Print {
+  const cover = photo ?? stop.photos[0];
+  const count = ids.length;
+  const tilt = angles[index % angles.length];
+  // Leaflet positions the marker, the face travels between stacks, and
+  // the inner paper remains free to tilt on hover.
+  const face = document.createElement('div');
+  face.className = 'print-face';
   const print = document.createElement('div');
   print.className = 'travel-print';
-  if (offset) {
-    print.style.setProperty('--from-x', -offset.x + 'px');
-    print.style.setProperty('--from-y', -offset.y + 'px');
-    if (unfold) print.classList.add('unfold');
-  }
+  face.append(print);
   print.style.setProperty('--order', String(Math.min(8, index)));
-  print.style.setProperty('--tilt', angles[index % angles.length] + 'deg');
+  print.style.setProperty('--tilt', tilt + 'deg');
   const image = document.createElement('img');
   if (index >= 12 && !featured) image.loading = 'lazy';
-  image.src = (photo ?? stop.photos[0]).thumb;
+  image.src = cover.thumb;
   image.alt = '';
   image.draggable = false;
   print.append(image, label(stop.place.name, 'print-caption'));
@@ -215,7 +218,7 @@ export function addPrint(
   const marker = L.marker(stop.place, {
     icon: L.divIcon({
       className: 'print-pin',
-      html: print,
+      html: face,
       iconSize: [width, height],
       iconAnchor: offset ? [width / 2 - offset.x, height / 2 - offset.y] : [width / 2, anchor],
     }),
@@ -226,9 +229,10 @@ export function addPrint(
   }).addTo(layer);
   const element = marker.getElement()!;
   if (count > 1) element.classList.add('stacked');
+  let thread;
   if (offset) {
     if (photo) element.classList.add('individual');
-    const thread = label('', 'print-thread');
+    thread = label('', 'print-thread');
     thread.style.width = Math.hypot(offset.x, offset.y) + 'px';
     thread.style.transform = 'rotate(' + Math.atan2(offset.y, offset.x) + 'rad)';
     // Threads belong beneath every print, including those at neighboring stops.
@@ -270,6 +274,7 @@ export function addPrint(
       open(element);
     }
   });
+  return { cover: cover.id, ids, face, image, tilt, thread, offset };
 }
 
 // Keep the true stop positions on the route. Only the paper prints fan out.
@@ -279,7 +284,6 @@ export function addExpandedPrints(
   map: L.Map,
   stops: Stop[],
   target: Camera,
-  unfold: boolean,
   open: (stop: Stop, photo: Photo, el: HTMLElement) => void,
 ) {
   const size = map.getSize();
@@ -303,10 +307,10 @@ export function addExpandedPrints(
     if (a.distanceTo(b) > 108) midpoints.push(a.add(b).divideBy(2).subtract(origin));
   }
   const layout = spreadPrints(anchors, area.x, area.y, Math.min(164, area.x * 0.32), midpoints);
-  entries.forEach(({ stop, photo }, index) => {
+  return entries.map(({ stop, photo }, index) => {
     const center = layout.centers[index];
     const offset = L.point(center.x, center.y).subtract(anchors[index]);
-    addPrint(layer, stop, { index, count: 1, width: layout.width, offset, photo, unfold }, (el) =>
+    return addPrint(layer, stop, { index, ids: [photo.id], width: layout.width, offset, photo }, (el) =>
       open(stop, photo, el),
     );
   });
