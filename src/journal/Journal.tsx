@@ -99,6 +99,7 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
     photo: Photo;
     stop: Stop;
     origin: HTMLElement;
+    stack?: Stop[];
   } | null>(null);
   const version = useRef(0);
   const etag = useRef('');
@@ -628,7 +629,8 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
               </div>
             ) : (
               <AtlasMap
-                key={trip ? 'trip-' + trip.id : 'world'}
+                onPhoto={(stop, origin, stack) => setViewer({ stop, photo: stop.photos[0], origin, stack })}
+                dialogOpen={newTrip || !!viewer}
                 points={points}
                 tripId={trip?.id || null}
                 focus={focus}
@@ -667,7 +669,11 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
       )}
       {viewer && (
         <PhotoViewer
-          items={collection}
+          items={
+            viewer.stack
+              ? viewer.stack.flatMap((stop) => stop.photos.map((photo) => ({ stop, photo })))
+              : collection
+          }
           initial={viewer}
           origin={viewer.origin}
           onClose={() => setViewer(null)}
