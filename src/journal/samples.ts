@@ -1,52 +1,139 @@
 import type { Trip, Visit } from './model';
 
-// Read-only examples are rendered only while the personal database is empty.
-function sample(
-  id: string,
+// A read-only journal for an empty library. Its routes use the same stops and dates as a saved trip.
+function visit(
+  photo: string,
+  dayIndex: number,
+  hour: number,
   name: string,
-  date: string,
-  first: [string, number, number],
-  last: [string, number, number],
-  mode: Visit['transport'],
-): Trip {
-  const photo = { id, thumb: '/samples/' + id + '.jpg', url: '/samples/' + id + '.jpg' };
-  const events = [first, last].map(([place, lat, lng], i): Visit => ({
-    id: id + i,
-    dayIndex: 0,
-    title: String(place),
-    description: '',
-    color: '#37755d',
-    startMinutes: i ? 660 : 540,
-    endMinutes: i ? 720 : 600,
-    location: { name: String(place), lat: Number(lat), lng: Number(lng) },
-    transport: mode,
-    photos: { location: i === 0 ? [photo] : [] },
-  }));
-  return { id, name, startDate: date, endDate: date, events };
+  lat: number,
+  lng: number,
+  title: string,
+  description: string,
+  transport?: Visit['transport'],
+): Visit {
+  const url = '/samples/' + photo + '.jpg';
+  return {
+    id: photo,
+    dayIndex,
+    title,
+    description,
+    transport,
+    color: '#aa503d',
+    startMinutes: hour * 60,
+    endMinutes: (hour + 1) * 60,
+    location: { name, lat, lng },
+    photos: { location: [{ id: photo, thumb: url, url }] },
+  };
 }
-export const samples = [
-  sample(
-    'kyoto',
-    'Kyoto, Japan',
-    '2025-10-14',
-    ['Higashiyama', 34.998, 135.78],
-    ['Yasaka Shrine', 35.003, 135.778],
-    'walking',
-  ),
-  sample(
-    'liguria',
-    'Cinque Terre, Italy',
-    '2025-06-08',
-    ['Manarola', 44.107, 9.728],
-    ['Vernazza', 44.135, 9.684],
-    'transit',
-  ),
-  sample(
-    'san-francisco',
-    'San Francisco, USA',
-    '2025-03-21',
-    ['Golden Gate Bridge', 37.81, -122.477],
-    ['Ferry Building', 37.795, -122.393],
-    'bicycling',
-  ),
+
+export const samples: Trip[] = [
+  {
+    id: 'world',
+    name: 'Around the world',
+    startDate: '2025-10-01',
+    endDate: '2025-10-27',
+    events: [
+      visit(
+        'san-francisco',
+        0,
+        7,
+        'San Francisco',
+        37.827,
+        -122.481,
+        'Sunrise at Battery Spencer',
+        'We had the lookout to ourselves for about five minutes.',
+      ),
+      visit(
+        'golden-gate',
+        0,
+        10,
+        'Fort Point',
+        37.81,
+        -122.477,
+        'Under the Golden Gate',
+        'A little sailboat slipped under the bridge.',
+        'walking',
+      ),
+      visit(
+        'machu-picchu',
+        4,
+        8,
+        'Machu Picchu',
+        -13.163,
+        -72.545,
+        'Early entry to the citadel',
+        'By the time we reached the last steps, the mist had lifted.',
+      ),
+      visit(
+        'lisbon',
+        9,
+        11,
+        'Lisbon',
+        38.713,
+        -9.13,
+        'A tram through Alfama',
+        'The sound of the bell around the corner, then that flash of yellow.',
+      ),
+      visit(
+        'cape-town',
+        13,
+        16,
+        'Cape Town',
+        -33.924,
+        18.424,
+        'An afternoon by the mountain',
+        'We watched the clouds spill slowly over the ridge.',
+      ),
+      visit(
+        'kyoto',
+        20,
+        17,
+        'Kyoto',
+        34.998,
+        135.78,
+        'Dusk in Higashiyama',
+        'Lanterns were coming on as we walked down the hill.',
+      ),
+      visit(
+        'sydney',
+        25,
+        18,
+        'Sydney',
+        -33.857,
+        151.215,
+        'Sunset on the harbour',
+        'One last ferry ride before heading home.',
+      ),
+    ],
+  },
+  {
+    id: 'italy',
+    name: 'Italian summer',
+    startDate: '2025-06-08',
+    endDate: '2025-06-14',
+    events: [
+      visit(
+        'liguria',
+        0,
+        10,
+        'Cinque Terre',
+        44.107,
+        9.728,
+        'The path above Manarola',
+        'We stayed on the rocks until the tide came in.',
+      ),
+      visit(
+        'lake-como',
+        3,
+        14,
+        'Lake Como',
+        46.01,
+        9.284,
+        'Varenna by ferry',
+        'An afternoon with no plans beyond catching the last boat back.',
+        'transit',
+      ),
+    ],
+  },
 ];
