@@ -8,6 +8,20 @@ export function routeScale(zoom: number, wasRoute: boolean) {
   return wasRoute ? zoom > 4.5 : zoom >= 5;
 }
 
+// When trips overlap, use the same local majority for the visible cover
+// and the itinerary. Keep the original order for ties.
+export function stackCover(members: Stop[]) {
+  const prints = members.filter((s) => s.photos.length);
+  const candidates = prints.length ? prints : members;
+  const counts = new Map<string, number>();
+  for (const { trip, photos } of candidates) {
+    counts.set(trip.id, (counts.get(trip.id) ?? 0) + Math.max(1, photos.length));
+  }
+  return candidates.reduce((best, stop) =>
+    counts.get(stop.trip.id)! > counts.get(best.trip.id)! ? stop : best,
+  );
+}
+
 export function worldIndex(lng: number, center: number) {
   return Math.round((center - lng) / 360);
 }

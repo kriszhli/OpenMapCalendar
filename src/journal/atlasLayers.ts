@@ -3,7 +3,7 @@ import { modeLabels } from '../types';
 import { connections, dayLabel, type Leg, type Photo, type Stop } from './model';
 import { addCord } from './atlasCord';
 import { routeAttribution } from '../map/roadRoutes';
-import { routeCopies, worldIndex } from './atlasProjection';
+import { routeCopies, stackCover, worldIndex } from './atlasProjection';
 import { spreadPrints } from './printLayout';
 import type { Print } from './printMotion';
 import { albumLimit, type Camera } from './atlasCamera';
@@ -142,6 +142,11 @@ export function groupStops(
       group.members.push(stop);
       if (stop.key === focus) group.stop = stop;
     } else groups.push({ point, stop, members: [stop] });
+  }
+  for (const group of groups) {
+    if (group.stop.key !== focus && group.members.some((s) => s.trip !== group.stop.trip)) {
+      group.stop = stackCover(group.members);
+    }
   }
   return groups;
 }

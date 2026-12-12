@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
-import { nearestStops, routeCopies, routeScale } from '../src/journal/atlasProjection.ts';
+import {
+  nearestStops,
+  routeCopies,
+  routeScale,
+  stackCover,
+} from '../src/journal/atlasProjection.ts';
 import { connections, stops } from '../src/journal/model.ts';
 import { printMoves, spreadPrints } from '../src/journal/printLayout.ts';
 import { samples } from '../src/journal/samples.ts';
@@ -13,6 +18,19 @@ test('the atlas holds its current view between the two zoom thresholds', () => {
     return route;
   });
   assert.deepEqual(modes, [false, false, true, true, true, true, false, false, true, false]);
+});
+
+test('a shared stack opens the trip with the most local photos and keeps ties stable', () => {
+  const points = samples.flatMap(stops);
+  const bay = points.filter((s) => s.place.lng < -121 && s.place.lng > -123);
+  const europe = points.filter((s) => s.place.lat > 38 && Math.abs(s.place.lng) < 15);
+  assert.equal(stackCover(bay).trip.id, 'bay-area');
+  assert.equal(stackCover(europe).trip.id, 'italy');
+  const [first, second] = europe;
+  assert.equal(stackCover([first, second]), first);
+  assert.equal(stackCover([second, first]), second);
+  assert.equal(stackCover([{ ...first, photos: [] }, second]), second);
+  assert.equal(stackCover(bay.map((s) => ({ ...s, photos: [] }))).trip.id, 'bay-area');
 });
 
 test('prints split from and merge into the stack owning each photo', () => {
