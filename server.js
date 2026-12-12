@@ -2,12 +2,15 @@ import express from 'express';
 import { cartoRouter } from './lib/carto.js';
 import { existsSync } from 'node:fs';
 import { openJournal } from './lib/journal-db.js';
-import { journalRoutes } from './lib/journal-api.js';
+import { journalRoutes, photosByEvent } from './lib/journal-api.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import os from 'os';
 import crypto from 'crypto';
-import { addEvent, calendarInput, calendarWindow, describeEvent, eventInput, localDate } from './lib/events.js';
+import {
+    addEvent, calendarInput, calendarPatch, calendarWindow, describeEvent, eventFilter, eventInput,
+    eventPatch, localDate, transportPatch, updateEvent,
+} from './lib/events.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -106,7 +109,8 @@ const mergeState = (current, base, incoming) => {
         const baseEvent = baseMap.get(id);
         if (deepEqual(incomingEvent, baseEvent)) continue;
         const currentEvent = currentMap.get(id);
-        if (!baseEvent || !currentEvent) {
+        if (baseEvent && !currentEvent) continue; // A stale browser edit cannot resurrect a deleted event.
+        if (!baseEvent) {
             currentMap.set(id, incomingEvent);
             continue;
         }
@@ -131,6 +135,17 @@ const mergeState = (current, base, incoming) => {
 };
 
 const calendars = openJournal(CALENDARS_DIR, normalizeState, process.env.CALENDARS_DIR ? null : LEGACY_DATA_FILE);
+// Agents can condition a write on the revision they read. Browser saves
+// instead pass their base snapshot for a three-way merge.
+app.use('/api/calendars/:id', (req, res, next) => {
+    const cal = calendars.get(req.params.id);
+    if (!cal) return res.status(404).json({ error: 'Calendar not found' });
+    const match = req.get('If-Match');
+    if (match !== undefined && match !== '"' + cal.revision + '"')
+        return res.status(412).json({ error: 'Calendar changed. Read it again before retrying.', revision: cal.revision });
+    req.calendar = cal;
+    next();
+});
 journalRoutes(app, calendars);
 const saveState = (cal, state) => {
     const next = { ...cal, state, revision: cal.revision + 1, updatedAt: new Date().toISOString() };
@@ -138,79 +153,69 @@ const saveState = (cal, state) => {
     return next;
 };
 
-// ─── API: List all calendars ───
-app.get('/api/calendars', (req, res) => {
-    const list = calendars.list().map(cal => ({
-        id: cal.id, name: cal.name, updatedAt: cal.updatedAt, ...calendarWindow(cal.state),
-    }));
-    res.json(list);
-});
+function summary({ id, name, revision, updatedAt, state }) {
+    const { numDays, startHour, endHour, viewMode } = state;
+    const appPath = '/?' + new URLSearchParams({ trip: id });
+    return { id, name, revision, updatedAt, ...calendarWindow(state), numDays, startHour, endHour, viewMode, appPath };
+}
 
-// ─── API: Create a new calendar ───
+app.get('/api/calendars', (_req, res) => res.json(calendars.list().map(summary)));
+
 app.post('/api/calendars', (req, res) => {
-    try {
-        const id = crypto.randomUUID();
-        const input = calendarInput.safeParse({ name: 'Untitled', ...req.body });
-        if (!input.success) return res.status(400).json({ error: input.error.message });
-        const { name, startDate = localDate(), numDays = DEFAULT_STATE.numDays } = input.data;
-        const calData = {
-            id,
-            name,
-            state: { ...DEFAULT_STATE, startDate, numDays },
-            revision: 0,
-            updatedAt: new Date().toISOString(),
-        };
-        calendars.save(calData);
-        res.json({ id, name: calData.name });
-    } catch (err) {
-        res.status(500).json({ error: 'Failed to create calendar' });
-    }
-});
-
-// ─── API: Rename a calendar ───
-app.put('/api/calendars/:id/rename', (req, res) => {
-    const { id } = req.params;
-    const cal = calendars.get(id);
-    if (!cal) return res.status(404).json({ error: 'Calendar not found' });
-
-    const name = req.body?.name;
-    if (!name || typeof name !== 'string') return res.status(400).json({ error: 'Name is required' });
-
-    cal.name = name;
-    cal.updatedAt = new Date().toISOString();
+    const input = calendarInput.safeParse({ name: 'Untitled', ...req.body });
+    if (!input.success) return res.status(400).json({ error: input.error.message });
+    const { name, ...settings } = input.data;
+    const state = { ...DEFAULT_STATE, startDate: localDate(), ...settings };
+    if (state.startHour >= state.endHour) return res.status(400).json({ error: 'Invalid hour range' });
+    const cal = { id: crypto.randomUUID(), name, state, revision: 0, updatedAt: new Date().toISOString() };
     calendars.save(cal);
-    res.json({ success: true, id, name: cal.name });
+    res.json(summary(cal));
 });
 
-// ─── API: Delete a calendar ───
+function editCalendar(req, res) {
+    const cal = req.calendar;
+    const input = (req.method === 'PUT' ? calendarInput.pick({ name: true }) : calendarPatch).safeParse(req.body);
+    if (!input.success) return res.status(400).json({ error: input.error.message });
+    const { name = cal.name, ...settings } = input.data;
+    const state = { ...cal.state, ...settings };
+    if (state.startHour >= state.endHour) return res.status(400).json({ error: 'Invalid hour range' });
+    const hidden = Object.values(state.events).flat().some(e => e.dayIndex >= state.numDays ||
+        e.startMinutes < state.startHour * 60 || e.endMinutes > state.endHour * 60);
+    if (hidden && Object.keys(settings).length)
+        return res.status(422).json({ error: 'The requested window would hide scheduled events.' });
+    const saved = name === cal.name && deepEqual(state, cal.state) ? cal : saveState({ ...cal, name }, state);
+    res.json({ success: true, ...summary(saved) });
+}
+
+app.patch('/api/calendars/:id', editCalendar);
+app.put('/api/calendars/:id/rename', editCalendar);
+
+// Photos are independent of timeline revisions. An agent must account for
+// attachments added since it last read a trip before cascading a deletion.
+function checkPhotos(req, res, eventId) {
+    const { photoCount } = req.query;
+    if (photoCount === undefined) return true;
+    const { count } = calendars.db.prepare('SELECT count(*) AS count FROM photos WHERE trip=? AND (? IS NULL OR event=?)')
+        .get(req.calendar.id, eventId ?? null, eventId ?? null);
+    if (photoCount === String(count)) return true;
+    res.status(409).json({ error: 'Photo count changed. Review attachments before deleting.', photoCount: count });
+    return false;
+}
+
 app.delete('/api/calendars/:id', (req, res) => {
-    const { id } = req.params;
-    if (!calendars.get(id)) return res.status(404).json({ error: 'Calendar not found' });
-
+    if (!checkPhotos(req, res)) return;
+    const { id, name } = req.calendar;
     calendars.delete(id);
-    res.json({ success: true });
+    res.json({ success: true, id, name });
 });
 
-// ─── API: Get a specific calendar ───
 app.get('/api/calendars/:id', (req, res) => {
-    const { id } = req.params;
-    const cal = calendars.get(id);
-    if (!cal) return res.status(404).json({ error: 'Calendar not found' });
-
-    res.json({
-        state: cal.state,
-        revision: cal.revision,
-        name: cal.name,
-        updatedAt: cal.updatedAt,
-    });
+    const { state, revision, name, updatedAt } = req.calendar;
+    res.json({ state, revision, name, updatedAt });
 });
 
-// ─── API: Save a specific calendar ───
 app.post('/api/calendars/:id', (req, res) => {
-    const { id } = req.params;
-    const cal = calendars.get(id);
-    if (!cal) return res.status(404).json({ error: 'Calendar not found' });
-
+    const cal = req.calendar;
     try {
         const incoming = normalizeState(req.body?.state ?? req.body);
         const base = req.body?.baseState ? normalizeState(req.body.baseState) : null;
@@ -232,39 +237,59 @@ app.post('/api/calendars/:id', (req, res) => {
     }
 });
 
-app.patch('/api/calendars/:id/events/:eventId/transport', (req, res) => {
-    const cal = calendars.get(req.params.id);
-    if (!cal) return res.status(404).json({ error: 'Calendar not found' });
-    const transport = req.body?.transport;
-    if (transport !== null && !(typeof transport === 'string' && eventInput.shape.transport.safeParse(transport).success)) {
-        return res.status(400).json({ error: 'Choose walking, transit, driving, bicycling or null' });
-    }
-    const block = Object.values(cal.state.events).flat().find(event => event.id === req.params.eventId);
-    if (!block) return res.status(404).json({ error: 'Event not found' });
-    if (transport === null) delete block.transport;
-    else block.transport = transport;
-    const saved = saveState(cal, cal.state);
-    res.json({ event: describeEvent(saved.state, block), revision: saved.revision });
-});
-
-app.get('/api/calendars/:id/events', (req, res) => {
-    const cal = calendars.get(req.params.id);
-    if (!cal) return res.status(404).json({ error: 'Calendar not found' });
+const eventPath = '/api/calendars/:id/events';
+app.get(eventPath, (req, res) => {
+    const cal = req.calendar;
+    const filter = eventFilter.safeParse(req.query);
+    if (!filter.success) return res.status(400).json({ error: filter.error.message });
+    const { date, query } = filter.data;
+    const photos = photosByEvent(calendars.db, cal.id);
     const events = Object.values(cal.state.events).flat()
         .sort((a, b) => a.dayIndex - b.dayIndex || a.startMinutes - b.startMinutes)
-        .map(event => describeEvent(cal.state, event));
-    res.json({ calendarId: cal.id, ...calendarWindow(cal.state), revision: cal.revision, events });
+        .map(block => describeEvent(cal.state, block))
+        .filter(e => (!date || e.date === date) && (!query ||
+            [e.title, e.description, e.location?.name, e.destination?.name].some(text => text?.toLowerCase().includes(query.toLowerCase()))))
+        .map(e => ({ ...e, photos: photos.get(e.id) ?? [] }));
+    res.json({ calendarId: cal.id, name: cal.name, ...calendarWindow(cal.state), revision: cal.revision, events });
 });
 
-app.post('/api/calendars/:id/events', (req, res) => {
-    const cal = calendars.get(req.params.id);
-    if (!cal) return res.status(404).json({ error: 'Calendar not found' });
-    const input = eventInput.safeParse(req.body);
-    if (!input.success) return res.status(400).json({ error: input.error.message });
-    const result = addEvent(cal.state, input.data);
+function saveEvent(res, cal, result) {
     if (result.error) return res.status(result.status).json({ error: result.error });
     const saved = result.state ? saveState(cal, result.state) : cal;
-    res.status(result.status).json({ calendarId: cal.id, revision: saved.revision, event: result.event });
+    const { event } = result;
+    const target = event.location || event.destination
+        ? { endpoint: event.location ? 'location' : 'destination' } : { view: 'calendar' };
+    const appPath = '/?' + new URLSearchParams({ trip: cal.id, event: event.id, ...target });
+    res.status(result.status).json({ calendarId: cal.id, name: cal.name, revision: saved.revision, event, appPath });
+}
+
+app.post(eventPath, (req, res) => {
+    const input = eventInput.safeParse(req.body);
+    if (!input.success) return res.status(400).json({ error: input.error.message });
+    saveEvent(res, req.calendar, addEvent(req.calendar.state, input.data));
+});
+
+app.param('eventId', (req, res, next, id) => {
+    req.block = Object.values(req.calendar.state.events).flat().find(e => e.id === id);
+    if (!req.block) return res.status(404).json({ error: 'Event not found' });
+    next();
+});
+
+const editEvent = schema => (req, res) => {
+    const input = schema.safeParse(req.body);
+    if (!input.success) return res.status(400).json({ error: input.error.message });
+    saveEvent(res, req.calendar, updateEvent(req.calendar.state, req.block, input.data));
+};
+app.patch(eventPath + '/:eventId', editEvent(eventPatch));
+app.patch(eventPath + '/:eventId/transport', editEvent(transportPatch));
+
+app.delete(eventPath + '/:eventId', (req, res) => {
+    const { calendar: cal, block } = req;
+    if (!checkPhotos(req, res, block.id)) return;
+    const day = cal.state.events[block.dayIndex];
+    day.splice(day.indexOf(block), 1);
+    const saved = saveState(cal, cal.state);
+    res.json({ calendarId: cal.id, revision: saved.revision, deleted: describeEvent(cal.state, block) });
 });
 
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Unknown API route' }));

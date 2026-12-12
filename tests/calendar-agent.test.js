@@ -103,6 +103,14 @@ test('an external MCP client and a stale browser save share durable events', asy
     await api.close();
     api = await startApi(dir);
     assert.deepEqual(await (await fetch(api.url + path + '/events')).json(), schedule);
+    const edited = await fetch(api.url + path + '/events/manual', { method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'If-Match': '"' + schedule.revision + '"' },
+        body: JSON.stringify({ title: 'Pack bags' }) });
+    assert.equal(edited.status, 200);
+    const { event: renamed } = await edited.json();
+    assert.equal(renamed.id, 'manual');
+    assert.equal(renamed.title, 'Pack bags');
+    assert.equal(renamed.startTime, '10:00');
 });
 
 test('photos, thumbnails and routes survive restart, independent of calendar polling', async t => {
