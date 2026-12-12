@@ -14,7 +14,7 @@ const worldCenter: L.LatLngTuple = [24, 8];
 interface Props {
   points: Stop[];
   tripId: string | null;
-  focus: Stop | null;
+  focus: { key: string; place: Pick<LocationData, 'lat' | 'lng'> } | null;
   onSelect: (stop: Stop) => void;
   onWorld: () => void;
   onPick?: (place: Pick<LocationData, 'lat' | 'lng'>) => void;

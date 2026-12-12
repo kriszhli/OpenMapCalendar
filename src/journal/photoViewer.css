@@ -1,0 +1,237 @@
+.journal .photo-viewer[open] {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  padding: max(16px, env(safe-area-inset-top)) clamp(16px, 3vw, 56px) max(16px, env(safe-area-inset-bottom));
+  border: 0;
+  background: transparent;
+  color: #2b2b27;
+  overscroll-behavior: contain;
+}
+
+.photo-viewer::backdrop {
+  background: #f6f4ee;
+}
+
+.photo-viewer .viewer-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 56px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.viewer-bar h2 {
+  margin-right: auto;
+  font: clamp(20px, 2vw, 28px)/1.2 var(--serif);
+  letter-spacing: -0.035em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.photo-viewer .viewer-bar button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 50%;
+  transition:
+    background-color 180ms ease-out,
+    color 180ms ease-out;
+}
+
+.photo-viewer .viewer-bar button:hover {
+  background: #eae7df;
+}
+
+.photo-viewer .viewer-bar button:focus-visible {
+  outline: 2px solid #bd442a;
+  outline-offset: 0;
+}
+
+.photo-viewer .viewer-bar button svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.6;
+}
+
+.viewer-stage {
+  container-type: size;
+  flex: 1;
+  min-height: 180px;
+  width: 100%;
+  display: grid;
+  place-items: center;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+}
+
+.viewer-print {
+  --border: clamp(10px, 2cqh, 22px);
+  --caption: clamp(48px, 10cqh, 88px);
+  --available-height: calc(94cqh - var(--caption) - var(--border));
+  --available-width: min(95cqw, 1200px);
+  width: min(var(--available-width), calc(var(--available-height) * var(--ratio) + 2 * var(--border)));
+  padding: var(--border) var(--border) 0;
+  background: #fffefa;
+  box-shadow:
+    0 1px 3px #423a2926,
+    0 12px 24px -12px #483c2833,
+    0 32px 64px -32px #4b3f292e;
+  transform: rotate(-1deg);
+}
+
+.viewer-print[aria-busy] {
+  visibility: hidden;
+}
+
+.viewer-stage:has([aria-busy])::before {
+  content: 'Loading photo…';
+  position: absolute;
+  color: #605e57;
+  font-size: 14px;
+  animation: viewer-fade 120ms 300ms both;
+}
+
+.viewer-image {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.viewer-print figcaption {
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: clamp(26px, 5cqh, 44px)/var(--caption) var(--hand, cursive);
+}
+
+.viewer-note,
+.viewer-error {
+  max-width: 52ch;
+  max-height: 16dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  text-align: center;
+  color: #585650;
+  margin: 12px 0;
+}
+
+.viewer-error {
+  color: #a4301c;
+}
+
+.photo-viewer footer.viewer-bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  color: #605e57;
+}
+
+.viewer-pager {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #2b2b27;
+}
+
+.photo-viewer .viewer-bar .viewer-stop {
+  grid-column: 3;
+  justify-self: end;
+  font-weight: 500;
+  color: #2b2b27;
+  border-radius: 0;
+}
+
+.photo-viewer .viewer-bar .viewer-stop:hover {
+  color: #bd442a;
+  background: transparent;
+}
+
+@media (max-width: 640px) {
+  .photo-viewer .viewer-bar {
+    min-height: 44px;
+    gap: 4px;
+    font-size: 13px;
+  }
+  .viewer-pager {
+    grid-row: 1;
+    grid-column: 1 / -1;
+    justify-self: center;
+  }
+  .viewer-print {
+    --caption: 56px;
+    --border: 10px;
+  }
+}
+
+@media (max-height: 500px) {
+  .journal .photo-viewer[open] {
+    padding-block: 8px;
+  }
+  .photo-viewer .viewer-bar {
+    min-height: 44px;
+  }
+  .viewer-print {
+    --caption: 36px;
+    --border: 8px;
+  }
+  .viewer-print figcaption {
+    font-size: 20px;
+  }
+  .viewer-note {
+    margin: 4px 0;
+    max-width: 76ch;
+    font-size: 13px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .photo-viewer::backdrop {
+    animation: viewer-fade 340ms ease-out both;
+  }
+  .photo-viewer .viewer-bar,
+  .photo-viewer .viewer-note,
+  .photo-viewer figcaption {
+    animation: viewer-fade 260ms 200ms ease-out both;
+  }
+  .photo-viewer[data-closing='true']::backdrop,
+  .photo-viewer[data-closing='true'] .viewer-bar,
+  .photo-viewer[data-closing='true'] .viewer-note,
+  .photo-viewer[data-closing='true'] figcaption {
+    animation: viewer-hide 180ms ease-out both;
+  }
+}
+
+@keyframes viewer-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes viewer-hide {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}

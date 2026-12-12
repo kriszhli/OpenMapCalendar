@@ -2,15 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
-  ArrowUpRight,
+  ChevronDown,
   CalendarDays,
   Camera,
   Download,
   ChevronRight,
-  Globe2,
+  Globe,
+  Map as FoldedMap,
+  Compass,
   Images,
   MapPin,
-  MapPinned,
   Plus,
   Route,
   Search,
@@ -20,16 +21,8 @@ import {
 import { modeLabels, localDateString, minutesToTime } from '../types';
 import PlaceFinder from './PlaceFinder';
 import AtlasMap from './AtlasMap';
-import {
-  connections,
-  dateLabel,
-  dayLabel,
-  directions,
-  stops,
-  type Photo,
-  type Stop,
-  type Trip,
-} from './model';
+import PhotoViewer from './PhotoViewer';
+import { connections, dateLabel, dayLabel, directions, stops, type Photo, type Stop, type Trip } from './model';
 import { samples } from './samples';
 import './journal.css';
 
@@ -52,15 +45,16 @@ const dateRange = (trip: Trip) =>
 type Coordinates = { lat: number; lng: number };
 type Props = { onTimeline: (id?: string) => void; initialTrip: string | null };
 
-function Dialog({
-  title,
-  close,
-  children,
-}: {
-  title: string;
-  close: () => void;
-  children: React.ReactNode;
-}) {
+function connectionTime(minutes: number) {
+  const total = Math.abs(minutes);
+  const days = Math.floor(total / 1440);
+  const hours = Math.floor((total % 1440) / 60);
+  const rest = total % 60;
+  const duration = [days && days + 'd', hours && hours + 'h', rest && rest + ' min'].filter(Boolean).join(' ');
+  return (duration || '0 min') + (minutes < 0 ? ' overlap' : ' available');
+}
+
+function Dialog({ title, close, children }: { title: string; close: () => void; children: React.ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -86,14 +80,26 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
   const [wall, setWall] = useState(false);
   const [indexOpen, setIndexOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const [focus, setFocus] = useState<Stop | null>(null);
-  const [selectedKey, setSelectedKey] = useState('');
+  const [focus, setFocus] = useState<{ key: string; place: Coordinates } | null>(null);
+  const selectedKey = focus?.key;
+  const currentStop = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (selectedKey)
+      currentStop.current?.scrollIntoView({
+        block: 'nearest',
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      });
+  }, [selectedKey]);
   const [newTrip, setNewTrip] = useState(false);
   const [adding, setAdding] = useState(false);
   const [picked, setPicked] = useState<Coordinates | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [viewer, setViewer] = useState<{ photo: Photo; stop: Stop } | null>(null);
+  const [viewer, setViewer] = useState<{
+    photo: Photo;
+    stop: Stop;
+    origin: HTMLElement;
+  } | null>(null);
   const version = useRef(0);
   const etag = useRef('');
   const refresh = useCallback(async () => {
@@ -141,7 +147,6 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
   const navigate = (next: string | null) => {
     setId(next);
     setIndexOpen(false);
-    setSelectedKey('');
     setFocus(null);
     setAdding(false);
     setPicked(null);
@@ -150,8 +155,7 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
   };
   const select = (stop: Stop) => {
     if (trip?.id !== stop.trip.id) navigate(stop.trip.id);
-    setSelectedKey(stop.key);
-    setFocus({ ...stop });
+    setFocus({ key: stop.key, place: stop.place });
     setWall(false);
   };
   async function createTrip(form: HTMLFormElement) {
@@ -190,6 +194,7 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
         post({
           eventId: retryId.current || (retryId.current = crypto.randomUUID()),
           title: f.get('title'),
+          description: f.get('note'),
           date: f.get('date'),
           startTime: f.get('start'),
           endTime: f.get('end'),
@@ -200,7 +205,7 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
       await refresh();
       setAdding(false);
       setPicked(null);
-      setSelectedKey(JSON.stringify([trip.id, saved.event.id, 'location']));
+      setFocus({ key: JSON.stringify([trip.id, saved.event.id, 'location']), place: picked });
       retryId.current = '';
     } catch (e) {
       setError(messageOf(e));
@@ -231,9 +236,7 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
     setBusy(true);
     setError('');
     try {
-      const [tripId, eventId, endpoint] = [stop.trip.id, stop.event.id, stop.endpoint].map(
-        encodeURIComponent,
-      );
+      const [tripId, eventId, endpoint] = [stop.trip.id, stop.event.id, stop.endpoint].map(encodeURIComponent);
       for (const file of files) {
         if (file.size > 16 * 1024 * 1024) throw new Error(file.name + ' exceeds the 16 MB limit.');
         await request('/api/calendars/' + tripId + '/events/' + eventId + '/' + endpoint + '/photos', {
@@ -260,35 +263,35 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
   return (
     <main className="journal">
       <header className="journal-nav">
-        <button
-          className="journal-brand"
-          aria-label="Open Map Calendar"
-          onClick={() => {
-            navigate(null);
-            setWall(false);
-          }}
-        >
-          <MapPinned size={30} />
-          <span>Open Map Calendar</span>
-        </button>
-        <nav aria-label="Workspace">
+        <h1>
           <button
-            aria-expanded={trip ? undefined : indexOpen}
-            aria-controls="trip-index"
+            className="journal-brand"
+            aria-label="Open Map Calendar"
             onClick={() => {
-              if (trip) navigate(null);
-              else {
-                setIndexOpen(!indexOpen);
-                if (indexOpen) setSearch('');
-              }
+              navigate(null);
+              setWall(false);
             }}
           >
-            <Globe2 />
-            {trip ? 'Atlas' : 'Trips'}
+            <Globe />
+            <span>Open Map Calendar</span>
+          </button>
+        </h1>
+        <nav aria-label="Workspace">
+          <button aria-pressed={!wall} onClick={() => setWall(false)}>
+            <FoldedMap /> Map
+          </button>
+          <button
+            aria-pressed={wall}
+            onClick={() => {
+              setWall(true);
+              setAdding(false);
+              setPicked(null);
+            }}
+          >
+            <Images /> Photo wall
           </button>
           <button onClick={() => onTimeline(demo ? undefined : trip?.id)}>
-            <CalendarDays />
-            Calendar
+            <CalendarDays /> Calendar
           </button>
         </nav>
         <button
@@ -298,8 +301,7 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
             setError('');
           }}
         >
-          <Plus />
-          New trip
+          <Plus /> New trip
         </button>
       </header>
       <div className="journal-content">
@@ -314,13 +316,22 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
         <div className={'atlas-workspace' + (!trip && !indexOpen ? ' map-only' : '')}>
           <aside id="trip-index" className="trip-list" hidden={!trip && !indexOpen}>
             <header className="journal-heading">
+              <button className="close-list icon-btn" aria-label="Close trips" onClick={() => navigate(null)}>
+                <X />
+              </button>
               {trip && (
-                <button className="back-link" onClick={() => navigate(null)}>
+                <button
+                  className="back-link"
+                  onClick={() => {
+                    navigate(null);
+                    setIndexOpen(true);
+                  }}
+                >
                   <ArrowLeft size={14} />
-                  World atlas
+                  All trips
                 </button>
               )}
-              <h1>{trip ? trip.name : 'World atlas'}</h1>
+              <h2>{trip ? trip.name : 'All trips'}</h2>
               <p>
                 {trip ? dateRange(trip) : tally(filtered.length, 'trip')}
                 <i /> {tally(points.length, 'stop')}
@@ -404,6 +415,10 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
                     </label>
                   </div>
                 </fieldset>
+                <label>
+                  Journal note (optional)
+                  <textarea rows={2} name="note" placeholder="What do you want to remember?" />
+                </label>
                 <div className="form-buttons">
                   <button
                     type="button"
@@ -452,18 +467,18 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
                       .map((s) => {
                         const leg = legs.find((l) => l.to.key === s.key);
                         return (
-                          <div className="visit-stop" key={s.key}>
+                          <div
+                            className="visit-stop"
+                            ref={s.key === selectedKey ? currentStop : null}
+                            key={s.key}
+                          >
                             {leg && (
                               <div className="connection">
                                 <Route size={14} />
                                 <div>
                                   {leg.mode ? modeLabels[leg.mode] : 'Transfer'} from {leg.from.place.name}
                                   <small>
-                                    {leg.depart} → {leg.arrive} ·{' '}
-                                    {leg.minutes < 0
-                                      ? Math.abs(leg.minutes) + ' min overlap'
-                                      : leg.minutes + ' min available'}{' '}
-                                    ·{' '}
+                                    {leg.depart} → {leg.arrive} · {connectionTime(leg.minutes)} ·{' '}
                                     <a href={directions(leg)} target="_blank" rel="noreferrer">
                                       Directions ↗
                                     </a>
@@ -481,6 +496,7 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
                             </button>
                             {s.key === selectedKey && (
                               <div className="stop-detail">
+                                {event.description && <p className="stop-note">{event.description}</p>}
                                 {!demo && (
                                   <label className="stop-mode">
                                     Travel mode
@@ -502,7 +518,7 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
                                   <button
                                     key={photo.id}
                                     aria-label={'View photo of ' + s.place.name}
-                                    onClick={() => setViewer({ stop: s, photo })}
+                                    onClick={(e) => setViewer({ stop: s, photo, origin: e.currentTarget })}
                                   >
                                     <img src={photo.thumb} alt={s.place.name} />
                                   </button>
@@ -528,9 +544,7 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
                           </div>
                         );
                       })}
-                    {!event.location && !event.destination && (
-                      <span className="muted">No mapped location</span>
-                    )}
+                    {!event.location && !event.destination && <span className="muted">No mapped location</span>}
                   </div>
                 ))}
               </>
@@ -547,19 +561,24 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
                 </label>
                 <section className="trip-index" aria-label={demo ? 'Sample trips' : 'Trips'}>
                   <h2>{demo ? 'Sample trips' : 'Trips'}</h2>
-                  {filtered.map((t) => (
-                    <button className="trip-entry" key={t.id} onClick={() => navigate(t.id)}>
-                      <span>
-                        <strong>{t.name}</strong>
-                        <small>
-                          <time dateTime={t.startDate}>{dateRange(t)}</time>
-                          <span aria-hidden="true"> · </span>
-                          {tally(stops(t).length, 'stop')}
-                        </small>
-                      </span>
-                      <ChevronRight className="entry-arrow" />
-                    </button>
-                  ))}
+                  {filtered.map((t) => {
+                    const tripStops = stops(t);
+                    const cover = tripStops.find((s) => s.photos.length)?.photos[0];
+                    return (
+                      <button className="trip-entry" key={t.id} onClick={() => navigate(t.id)}>
+                        {cover && <img src={cover.thumb} alt="" loading="lazy" />}
+                        <span>
+                          <strong>{t.name}</strong>
+                          <small>
+                            <time dateTime={t.startDate}>{dateRange(t)}</time>
+                            <span aria-hidden="true"> · </span>
+                            {tally(tripStops.length, 'stop')}
+                          </small>
+                        </span>
+                        <ChevronRight className="entry-arrow" />
+                      </button>
+                    );
+                  })}
                 </section>
                 {!filtered.length && (
                   <p className="journal-empty">{data === null ? 'Loading trips…' : 'No matching trips.'}</p>
@@ -574,26 +593,24 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
             )}
           </aside>
           <section className="map-board" aria-label={wall ? 'Photo wall' : 'Map board'}>
-            <div className="view-switch" role="group" aria-label="Atlas view">
-              <button aria-pressed={!wall} onClick={() => setWall(false)}>
-                <Globe2 />
-                Map
-              </button>
+            {!trip && !indexOpen && (
               <button
-                aria-pressed={wall}
-                onClick={() => {
-                  setWall(true);
-                  setAdding(false);
-                }}
+                className="trip-switch map-control"
+                aria-controls="trip-index"
+                aria-label="All trips"
+                onClick={() => setIndexOpen(true)}
               >
-                <Images />
-                Photo wall
+                <Compass /> All trips <ChevronDown />
               </button>
-            </div>
+            )}
             {wall ? (
               <div className="photo-grid">
                 {collection.map(({ photo, stop }) => (
-                  <button className="wall-print" key={photo.id} onClick={() => setViewer({ photo, stop })}>
+                  <button
+                    className="wall-print"
+                    key={photo.id}
+                    onClick={(e) => setViewer({ photo, stop, origin: e.currentTarget })}
+                  >
                     <img src={photo.thumb} alt={stop.place.name} loading="lazy" />
                     <strong>{stop.place.name}</strong>
                     <span>
@@ -649,44 +666,24 @@ export default function Journal({ onTimeline, initialTrip }: Props) {
         </Dialog>
       )}
       {viewer && (
-        <Dialog title={viewer.stop.place.name} close={() => setViewer(null)}>
-          <img className="photo-original" src={viewer.photo.url} alt={viewer.stop.place.name} />
-          <div className="photo-caption">
-            <span>
-              {dayLabel(viewer.stop.trip, viewer.stop.event.dayIndex)} · {viewer.stop.time}
-            </span>
-            <button
-              onClick={() => {
-                select(viewer.stop);
-                setViewer(null);
-              }}
-            >
-              View stop <ArrowUpRight size={15} />
-            </button>
-          </div>
-          {!demo && (
-            <button
-              className="remove-photo"
-              disabled={busy}
-              onClick={async () => {
-                if (!window.confirm('Remove this photograph from the journal?')) return;
-                setBusy(true);
-                try {
-                  await request(viewer.photo.url, { method: 'DELETE' });
-                  setViewer(null);
+        <PhotoViewer
+          items={collection}
+          initial={viewer}
+          origin={viewer.origin}
+          onClose={() => setViewer(null)}
+          onSelect={(stop) => {
+            setViewer(null);
+            select(stop);
+          }}
+          onDelete={
+            demo
+              ? undefined
+              : async (photo) => {
+                  await request(photo.url, { method: 'DELETE' });
                   await refresh();
-                } catch (e) {
-                  setViewer(null);
-                  setError(messageOf(e));
-                } finally {
-                  setBusy(false);
                 }
-              }}
-            >
-              Remove photo
-            </button>
-          )}
-        </Dialog>
+          }
+        />
       )}
     </main>
   );
