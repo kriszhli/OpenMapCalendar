@@ -1,10 +1,19 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
-import { nearestStops, routeCopies } from '../src/journal/atlasProjection.ts';
+import { nearestStops, routeCopies, routeScale } from '../src/journal/atlasProjection.ts';
 import { connections, stops } from '../src/journal/model.ts';
 import { spreadPrints } from '../src/journal/printLayout.ts';
 import { samples } from '../src/journal/samples.ts';
+
+test('the atlas holds its current view between the two zoom thresholds', () => {
+  let route = false;
+  const modes = [2, 4.99, 5, 4.9, 5.01, 4.51, 4.5, 4.95, 14, 2].map((zoom) => {
+    route = routeScale(zoom, route);
+    return route;
+  });
+  assert.deepEqual(modes, [false, false, true, true, true, true, false, false, true, false]);
+});
 
 test('the Bay Area sample closes its loop with continuous offline walking and driving paths', async () => {
   const trip = samples.find((t) => t.id === 'bay-area');

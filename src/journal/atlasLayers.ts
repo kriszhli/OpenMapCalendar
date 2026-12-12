@@ -18,7 +18,7 @@ export function addRoutes(
   layer: L.LayerGroup,
   map: L.Map,
   points: Stop[],
-  board: { pins: Map<string, Stop>; zoom: number } | null,
+  board: Map<string, Stop> | null,
   meridian: number,
   active?: string,
   expanded?: Set<string>,
@@ -29,8 +29,8 @@ export function addRoutes(
     // this group while the request is in flight.
     if (!map.hasLayer(layer)) return;
     const local = expanded?.has(leg.from.key) && expanded.has(leg.to.key);
-    const from = (board?.pins.get(leg.from.key) ?? leg.from).place;
-    const to = (board?.pins.get(leg.to.key) ?? leg.to).place;
+    const from = (board?.get(leg.from.key) ?? leg.from).place;
+    const to = (board?.get(leg.to.key) ?? leg.to).place;
     if (from === to) return;
     const schematic: [number, number][] = [
       [from.lat, from.lng],
@@ -52,7 +52,7 @@ export function addRoutes(
             opacity: expanded && !local ? 0.42 : 0.9,
             smoothFactor: 0.25,
           }).addTo(layer)
-        : addCord(layer, map, a, b, featured, board?.zoom);
+        : addCord(layer, map, a, b, featured);
       const transport = coords ? leg.road?.profile : leg.to.event.transport;
       const mode = transport ? modeLabels[transport] : '';
       const description = [
@@ -113,21 +113,28 @@ export function printWidth(map: L.Map) {
   return Math.round(Math.max(y < 470 ? 52 : 74, Math.min(154, x * (x < 650 ? 0.2 : 0.13), y * 0.158)));
 }
 
-export function groupStops(map: L.Map, points: Stop[], zoom: number, photos: boolean, focus?: string) {
+export function groupStops(
+  map: L.Map,
+  points: Stop[],
+  zoom: number,
+  photos: boolean,
+  overview: boolean,
+  focus?: string,
+) {
   const sorted = [...points].sort((a, b) => Number(!!b.photos.length) - Number(!!a.photos.length));
   const groups: { point: L.Point; stop: Stop; members: Stop[] }[] = [];
   const width = printWidth(map);
-  const regional = zoom >= 5 && points.length > albumLimit;
+  const regional = !overview && points.length > albumLimit;
   for (const stop of sorted) {
     const point = map.project(stop.place, zoom);
     const group = groups.find((g) => {
       const offset = point.subtract(g.point);
       const bothPhotos = photos && stop.photos.length && g.stop.photos.length;
-      const opposite = zoom < 5 && g.stop.place.lat > 0 !== stop.place.lat > 0;
+      const opposite = overview && g.stop.place.lat > 0 !== stop.place.lat > 0;
       if (regional && bothPhotos)
         return Math.abs(offset.x) < Math.max(64, width * 0.68) && Math.abs(offset.y) < width * 1.08;
-      const x = bothPhotos ? width * 1.12 : zoom >= 5 ? 134 : 30;
-      const y = bothPhotos && !opposite ? width * 1.25 + 16 : zoom >= 5 ? 36 : 24;
+      const x = bothPhotos ? width * 1.12 : overview ? 30 : 134;
+      const y = bothPhotos && !opposite ? width * 1.25 + 16 : overview ? 24 : 36;
       return Math.abs(offset.x) < x && Math.abs(offset.y) < y;
     });
     if (group) {

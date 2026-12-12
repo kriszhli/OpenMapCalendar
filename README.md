@@ -25,7 +25,7 @@ Try the [Bay Area loop](http://localhost:5173/?sample=bay-area) or choose **All 
 
 - Select a stack or a world map print to zoom to its route. The photos spread out around their stops, with times and travel modes along the way. Choose **Back to map** or press **Escape** to restore your previous view.
 - Select an individual print up close to see the original and its journal note. Swipes, arrows and the viewer buttons cycle through that trip alone, even from the combined photo wall. **View stop** takes you to that entry in the itinerary.
-- Scroll or pinch to zoom and drag to pan across the date line. **Fit all visible stops** brings the whole route back into view.
+- Scroll or pinch to zoom. Route view opens at zoom level 5 and the global view returns at 4.5. Between those levels the current view stays put. Drag across the date line to keep exploring or choose **Fit all visible stops** to see the whole route.
 - Hover or focus a red dot to preview the place and time. On a touch screen, tap the dot and choose **Open itinerary**. **Layers** lets you hide photos or routes independently.
 - Choose **All trips** to search your library by trip or place. **Play journey** moves between the visible stops in itinerary order. Pause to explore, or choose **End journey** to fit the route back on screen.
 - Switch to **Photo wall** to see individual prints from the selected trip or the whole library, including every photograph in each stack.

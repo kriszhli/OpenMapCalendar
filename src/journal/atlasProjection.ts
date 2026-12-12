@@ -2,6 +2,12 @@ import type { Stop } from './model';
 
 type Coordinate = [number, number];
 
+// A small overlap keeps a slow pinch near the boundary from repeatedly
+// switching between street tiles and the global photo board.
+export function routeScale(zoom: number, wasRoute: boolean) {
+  return wasRoute ? zoom > 4.5 : zoom >= 5;
+}
+
 export function worldIndex(lng: number, center: number) {
   return Math.round((center - lng) / 360);
 }
