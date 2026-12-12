@@ -1,5 +1,6 @@
 import { addCalendarBasemap } from '../map/basemap';
 import { roadRoute, routeAttribution } from '../map/roadRoutes';
+import { enableWheelZoom } from '../map/trackpadZoom';
 import React, { useEffect, useRef, useMemo } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -79,8 +80,6 @@ const MapView: React.FC<MapViewProps> = ({
             zoomControl: true,
             attributionControl: true,
             scrollWheelZoom: false,
-            wheelPxPerZoomLevel: 36,
-            wheelDebounceTime: 25,
             touchZoom: false,
             zoomSnap: 1,
             zoomDelta: 1,
@@ -100,12 +99,11 @@ const MapView: React.FC<MapViewProps> = ({
         if (!map) return;
 
         if (preciseZoomEnabled) {
-            map.scrollWheelZoom.enable();
             map.touchZoom.enable();
-            map.options.zoomSnap = 0.25;
+            map.options.zoomSnap = 0;
             map.options.zoomDelta = 0.25;
+            return enableWheelZoom(map);
         } else {
-            map.scrollWheelZoom.disable();
             map.touchZoom.disable();
             map.options.zoomSnap = 1;
             map.options.zoomDelta = 1;

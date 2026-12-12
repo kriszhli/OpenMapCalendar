@@ -18,10 +18,10 @@ import {
   X,
 } from 'lucide-react';
 import { addCalendarBasemap, maxNativeZoom } from '../map/basemap';
+import { enableWheelZoom } from '../map/trackpadZoom';
 import { useCalendarTheme } from '../useCalendarTheme';
 import {
   albumLimit,
-  enableWheelZoom,
   fly,
   FlightRenderer,
   includeRoads,
@@ -174,7 +174,11 @@ export default function AtlasMap({
     ref.current = map;
     map.attributionControl.setPrefix(false);
     installGeography(map);
-    enableWheelZoom(map);
+    const takeControl = () => {
+      pending.current = null;
+      setTour((t) => (t?.playing ? { ...t, playing: false } : t));
+    };
+    enableWheelZoom(map, takeControl);
     // Leaflet moves the pins on every frame. Regroup at intervals on long
     // flights and continuous trackpad gestures, then settle at the exact scale.
     let scale = { zoom: map.getZoom(), route: false };
@@ -206,10 +210,9 @@ export default function AtlasMap({
     const endReveal = () => map.getContainer().classList.remove('revealing');
     map.on('dragstart zoomstart', endReveal);
     map.on('dragstart', () => {
-      pending.current = null;
+      takeControl();
       map.stop();
       updateScale(true);
-      setTour((t) => (t?.playing ? { ...t, playing: false } : t));
     });
     map.on('click', (e: L.LeafletMouseEvent) => {
       setLayers(false);

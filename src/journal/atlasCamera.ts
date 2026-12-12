@@ -5,48 +5,6 @@ import { worldIndex } from './atlasProjection';
 
 export const motion = () => !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-// Leaflet drops wheel input while its discrete CSS zoom is running. Integrate
-// every delta, retarget the flight once per frame and keep its anchor fixed.
-export function enableWheelZoom(map: L.Map) {
-  const container = map.getContainer();
-  let goal: number | undefined;
-  let pointer: L.Point;
-  let anchor: L.LatLng;
-  let frame = 0;
-  const reset = () => {
-    cancelAnimationFrame(frame);
-    frame = 0;
-    goal = undefined;
-  };
-  const move = () => {
-    frame = 0;
-    if (goal === undefined) return;
-    const offset = pointer.subtract(map.getSize().divideBy(2));
-    const center = map.unproject(map.project(anchor, goal).subtract(offset), goal);
-    map.flyTo(center, goal, { animate: motion(), duration: 0.12 });
-  };
-  const wheel = (e: WheelEvent) => {
-    const delta = L.DomEvent.getWheelDelta(e);
-    if (!delta) return;
-    e.preventDefault();
-    const next = map.mouseEventToContainerPoint(e);
-    if (goal === undefined || !next.equals(pointer)) anchor = map.containerPointToLatLng(next);
-    pointer = next;
-    // Trackpads send pixel deltas, with Ctrl set for a pinch. Preserve
-    // the existing step size for wheels that report lines or pages.
-    const pixelsPerLevel = e.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? (e.ctrlKey ? 32 : 80) : 155;
-    const z = (goal ?? map.getZoom()) + delta / pixelsPerLevel;
-    goal = Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), z));
-    if (!frame) frame = requestAnimationFrame(move);
-  };
-  container.addEventListener('wheel', wheel, { passive: false });
-  map.on('zoomend dragstart', reset);
-  map.once('unload', () => {
-    reset();
-    container.removeEventListener('wheel', wheel);
-  });
-}
-
 // Leaflet normally scales the starting SVG until a flight lands. A flight
 // from continent to street level can magnify a two-pixel line 4,000 times.
 // Reproject at intermediate scales, using Leaflet's own view reset handler.
