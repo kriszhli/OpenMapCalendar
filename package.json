@@ -15,7 +15,6 @@
   },
   "dependencies": {
     "@fontsource/dm-sans": "^5.3.0",
-    "@fontsource/hedvig-letters-serif": "^5.3.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "express": "^5.2.1",
     "framer-motion": "^12.34.0",

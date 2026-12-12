@@ -33,7 +33,7 @@
 
 .viewer-bar h2 {
   margin-right: auto;
-  font: clamp(20px, 2vw, 28px)/1.2 var(--serif);
+  font: 500 clamp(18px, 2vw, 26px)/1.2 var(--sans);
   letter-spacing: -0.035em;
   overflow: hidden;
   text-overflow: ellipsis;

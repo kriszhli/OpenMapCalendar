@@ -69,7 +69,7 @@
 }
 .world-label.ocean {
   color: #636c64a6;
-  font: italic 14px var(--serif);
+  font: 14px var(--sans);
   letter-spacing: 0.045em;
 }
 .atlas-dot-target,

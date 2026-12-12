@@ -9,7 +9,6 @@ import {
   ChevronRight,
   Globe,
   Map as FoldedMap,
-  Compass,
   Images,
   MapPin,
   Plus,
@@ -311,32 +310,53 @@ export default function Journal({ onTimeline, entry }: Props) {
           </button>
         </h1>
         <nav aria-label="Workspace">
-          <button aria-pressed={!wall} onClick={() => setWall(false)}>
-            <FoldedMap /> Map
+          <button
+            className="trip-switch"
+            aria-controls="trip-index"
+            aria-expanded={indexOpen || !!trip}
+            aria-label="All trips"
+            onClick={() => {
+              if (trip) {
+                navigate(null);
+                setIndexOpen(true);
+              } else {
+                setIndexOpen(!indexOpen);
+                setSearch('');
+              }
+            }}
+          >
+            All trips <ChevronDown />
           </button>
           <button
-            aria-pressed={wall}
+            aria-label={wall ? 'Map' : 'Photo wall'}
+            title={wall ? 'Map' : 'Photo wall'}
             onClick={() => {
-              setWall(true);
+              setWall(!wall);
               setAdding(false);
               setPicked(null);
             }}
           >
-            <Images /> Photo wall
+            {wall ? <FoldedMap /> : <Images />} <span>{wall ? 'Map' : 'Photo wall'}</span>
           </button>
-          <button onClick={() => onTimeline(demo ? undefined : trip?.id)}>
-            <CalendarDays /> Calendar
+          <button
+            aria-label="Calendar"
+            title="Calendar"
+            onClick={() => onTimeline(demo ? undefined : trip?.id)}
+          >
+            <CalendarDays /> <span>Calendar</span>
+          </button>
+          <button
+            className="new-trip"
+            aria-label="New trip"
+            title="New trip"
+            onClick={() => {
+              setNewTrip(true);
+              setError('');
+            }}
+          >
+            <Plus /> <span>New trip</span>
           </button>
         </nav>
-        <button
-          className="primary new-trip"
-          onClick={() => {
-            setNewTrip(true);
-            setError('');
-          }}
-        >
-          <Plus /> New trip
-        </button>
       </header>
       <div className="journal-content">
         {error && !newTrip && (
@@ -629,16 +649,6 @@ export default function Journal({ onTimeline, entry }: Props) {
             )}
           </aside>
           <section className="map-board" aria-label={wall ? 'Photo wall' : 'Map board'}>
-            {!trip && !indexOpen && (
-              <button
-                className="trip-switch map-control"
-                aria-controls="trip-index"
-                aria-label="All trips"
-                onClick={() => setIndexOpen(true)}
-              >
-                <Compass /> All trips <ChevronDown />
-              </button>
-            )}
             {wall ? (
               <div className="photo-grid">
                 {collection.map(({ photo, stop }) => (
