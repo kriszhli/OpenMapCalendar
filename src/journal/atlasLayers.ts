@@ -6,7 +6,7 @@ import { routeAttribution } from '../map/roadRoutes';
 import { routeCopies, stackCover, worldIndex } from './atlasProjection';
 import { spreadPrints } from './printLayout';
 import type { Print } from './printMotion';
-import { albumLimit, type Camera } from './atlasCamera';
+import { albumLimit, printWidth, type Camera } from './atlasCamera';
 
 function label(text: string, className = '') {
   const span = document.createElement('span');
@@ -54,6 +54,7 @@ export function addRoutes(
             smoothFactor: 0.25,
           }).addTo(layer)
         : addCord(layer, map, a, b, featured);
+      if (coords) line.getElement()?.setAttribute('data-road-stop', leg.to.key);
       const transport = coords ? leg.road?.profile : leg.to.event.transport;
       const mode = transport ? modeLabels[transport] : '';
       const description = [
@@ -107,11 +108,6 @@ export function addRoutes(
   map.on('moveend', loadVisible);
   layer.once('remove', () => map.off('moveend', loadVisible));
   loadVisible();
-}
-
-export function printWidth(map: L.Map) {
-  const { x, y } = map.getSize();
-  return Math.round(Math.max(y < 470 ? 52 : 74, Math.min(154, x * (x < 650 ? 0.2 : 0.13), y * 0.158)));
 }
 
 export function groupStops(
@@ -233,6 +229,7 @@ export function addPrint(
     zIndexOffset: 300,
   }).addTo(layer);
   const element = marker.getElement()!;
+  element.dataset.stopKey = stop.key;
   if (count > 1) element.classList.add('stacked');
   let thread;
   if (offset) {

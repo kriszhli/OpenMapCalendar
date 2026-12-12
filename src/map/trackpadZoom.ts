@@ -11,7 +11,7 @@ type GestureMap = L.Map & {
   _moveEnd(zoom: boolean): void;
 };
 
-export function enableWheelZoom(map: L.Map, onGesture?: () => void) {
+export function enableWheelZoom(map: L.Map, onGesture?: (event: MouseEvent) => void) {
   const camera = map as GestureMap;
   const container = map.getContainer();
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -67,8 +67,8 @@ export function enableWheelZoom(map: L.Map, onGesture?: () => void) {
 
     if (!motion) {
       camera._stop();
-      onGesture?.();
       camera._moveStart(true, false);
+      onGesture?.(event);
       motion = new ZoomMotion();
       lastTime = performance.now();
     }

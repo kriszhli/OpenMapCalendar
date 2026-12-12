@@ -2,10 +2,35 @@ import type { Stop } from './model';
 
 type Coordinate = [number, number];
 
+const globalThreshold = 4.5;
+
 // A small overlap keeps a slow pinch near the boundary from repeatedly
 // switching between street tiles and the global photo board.
 export function routeScale(zoom: number, wasRoute: boolean) {
-  return wasRoute ? zoom > 4.5 : zoom >= 5;
+  return wasRoute ? zoom > globalThreshold : zoom >= 5;
+}
+
+export function zoomDestination(
+  from: number,
+  zoom: number,
+  fittedZoom: number,
+  inTrip: boolean,
+  overPin = false,
+) {
+  // A gesture directly over a photo or pin has an explicit target, even
+  // on small screens where the world starts several levels farther out.
+  const enter = routeScale(zoom, false) || (overPin && zoom >= fittedZoom + 1.5);
+  if (zoom > from && !inTrip && enter) return 'trip';
+  if (zoom >= from) return null;
+
+  // A city loop becomes a tiny cluster long before a cross-country trip
+  // does. Allow 1.5 levels beyond the fitted route, capped for single pins.
+  if (inTrip) {
+    const threshold = Math.max(globalThreshold, Math.min(10, fittedZoom - 1.5));
+    return zoom <= threshold ? 'global' : null;
+  }
+  if (zoom < fittedZoom || (from > globalThreshold && zoom <= globalThreshold)) return 'global';
+  return null;
 }
 
 // When trips overlap, use the same local majority for the visible cover

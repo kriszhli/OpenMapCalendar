@@ -1,7 +1,7 @@
 import L from 'leaflet';
 import { countries } from './world';
 import { connections, type Stop } from './model';
-import { worldIndex } from './atlasProjection';
+import { nearestStops, stackCover, worldIndex } from './atlasProjection';
 
 export const motion = () => !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -85,13 +85,79 @@ export interface Expansion {
 // Keep regional views grouped until a stack is small enough to open as an album.
 export const albumLimit = 6;
 
-export function fly(map: L.Map, target: Camera) {
-  map.flyTo(target.center, target.zoom, { animate: motion(), duration: 1.1 });
+// Prefer the stop under the gesture. At regional scales several visits
+// can be indistinguishable, so resolve them as one small stack.
+export function routeNear(map: L.Map, points: Stop[], anchor: L.LatLng): Stop | undefined {
+  const size = map.getSize();
+  const radius = Math.min(180, Math.min(size.x, size.y) * 0.3);
+  const bounds = map.getBounds();
+  const target = map.project(anchor);
+  const visible = nearestStops(points, map.getCenter().lng).filter((s) => bounds.contains(s.place));
+  const nearby = visible
+    .map((stop) => ({ stop, distance: map.project(stop.place).distanceTo(target) }))
+    .filter(({ distance }) => distance <= radius)
+    .sort((a, b) => a.distance - b.distance);
+  if (nearby.length && nearby[0].distance <= 24) {
+    return stackCover(nearby.filter((s) => s.distance <= 24).map((s) => s.stop));
+  }
+
+  // Leaflet already clips road geometry to the viewport. Hit-test those
+  // visible segments when the user zooms in between distant pins.
+  let closest: Stop | undefined = nearby[0]?.stop;
+  let distance = nearby[0]?.distance ?? radius;
+  const point = map.latLngToLayerPoint(anchor);
+  map.eachLayer((line) => {
+    if (!(line instanceof L.Polyline)) return;
+    const key = line.getElement()?.getAttribute('data-road-stop');
+    if (!key) return;
+    const hit = line.closestLayerPoint(point);
+    if (!hit || hit.distanceTo(point) >= distance) return;
+    closest = points.find((s) => s.key === key);
+    distance = hit.distanceTo(point);
+  });
+  if (closest) return closest;
+  // The gesture can land inside a loop, far from every pin. Only infer
+  // the route if the visible stops surround the anchor and agree.
+  if (visible.length > 1 && visible.every((s) => s.trip.id === visible[0].trip.id)) {
+    if (L.latLngBounds(visible.map((s) => s.place)).contains(anchor)) return visible[0];
+  }
+}
+
+export function printWidth(map: L.Map) {
+  const { x, y } = map.getSize();
+  return Math.round(Math.max(y < 470 ? 52 : 74, Math.min(154, x * (x < 650 ? 0.2 : 0.13), y * 0.158)));
+}
+
+export function frameStops(map: L.Map, points: Stop[], detail: boolean): Camera {
+  const { x, y } = map.getSize();
+  const pad = x * (x < 650 ? 0.15 : 0.18);
+  let bounds = L.latLngBounds(points.map((stop) => stop.place));
+  if (!bounds.isValid()) {
+    return { center: L.latLng(20, 8), zoom: Math.max(0, Math.log2(x / 256)) };
+  }
+  if (bounds.getEast() - bounds.getWest() > 180) {
+    const pacific = L.latLngBounds(nearestStops(points, 180).map((stop) => stop.place));
+    if (pacific.getEast() - pacific.getWest() <= 180) bounds = pacific;
+  }
+  if (detail) includeRoads(bounds, points);
+  // In the split phone layout, leave a clear row below both pins and captions.
+  const compact = y < 470;
+  const regional = detail && points.length > albumLimit && points.some((s) => s.photos.length);
+  const vertical = regional
+    ? Math.min(y * 0.14, 100)
+    : Math.min(y * 0.32, printWidth(map) * 1.12 + (compact ? 29 : 102));
+  const bottom = regional ? vertical + 56 : compact ? (bounds.getSouth() < 0 ? vertical : 22) + 70 : vertical;
+  const padding = L.point(2 * pad, vertical + bottom);
+  const zoom = Math.min(detail ? 15 : 3.25, map.getBoundsZoom(bounds, false, padding));
+  const nw = map.project(bounds.getNorthWest(), zoom);
+  const se = map.project(bounds.getSouthEast(), zoom);
+  const center = map.unproject(nw.add(se).add([0, bottom - vertical]).divideBy(2), zoom);
+  return { center, zoom };
 }
 
 // A road can double back past either end of a leg. Frame the bends as
 // well as the stops, preserving the chosen copy of the world.
-export function includeRoads(bounds: L.LatLngBounds, points: Stop[], keys?: Set<string>) {
+function includeRoads(bounds: L.LatLngBounds, points: Stop[], keys?: Set<string>) {
   const meridian = bounds.getCenter().lng;
   for (const { road, from, to } of connections(points)) {
     if (!road || (keys && (!keys.has(from.key) || !keys.has(to.key)))) continue;

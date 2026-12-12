@@ -23,10 +23,11 @@ The atlas opens on a world map of your trips. Red cords connect the visible push
 
 Try the [Bay Area loop](http://localhost:5173/?sample=bay-area) or choose **All trips → Explore the Bay Area sample** in an existing library. Follow 18 stops and 22 photos over four days. Zoom in on Pier 7 to separate the waterfront stops and see the first and last visits at the same pin. Zoom out to merge the prints again. The [sample photos and paths](docs/bay-area.md) are bundled separately from your journal.
 
-- Select a stack or a world map print to zoom to its route. The photos spread out around their stops, with times and travel modes along the way. Choose **Back to map** or press **Escape** to restore your previous view.
+- Click a trip cover or zoom in near a stop or road to open its itinerary. Where trips share a stack, the cover belongs to the trip with the most photos there. **All trips** still lets you pick any itinerary by name.
+- Inside a trip, select a stack to spread its photos around their stops. Choose **Back to map** or press **Escape** to restore the previous view.
 - Select an individual print up close to see the original and its journal note. Swipes, arrows and the viewer buttons cycle through that trip alone, even from the combined photo wall. **View stop** takes you to that entry in the itinerary.
 - Scroll or pinch to zoom around the pointer. A quick flick keeps gliding until it slows down. Press the map or reverse direction to stop the glide. The atlas and calendar day map both respect your system’s reduced motion setting.
-- Prints slide out of their stacks as you get closer and tuck back in as you pull away. Route view opens at zoom level 5 and the global view returns at 4.5. Between those levels the current view stays put. Drag across the date line to keep exploring or choose **Fit all visible stops** to see the whole route.
+- Pull back beyond the full route to close the itinerary and snap to the global view. The return threshold adapts to the trip and screen size. Choose **Fit all visible stops** to frame the current route without leaving it.
 - Hover or focus a red dot to preview the place and time. On a touch screen, tap the dot and choose **Open itinerary**. **Layers** lets you hide photos or routes independently.
 - Choose **All trips** to search your library by trip or place. **Play journey** moves between the visible stops in itinerary order. Pause to explore, or choose **End journey** to fit the route back on screen.
 - Switch to **Photo wall** to see individual prints from the selected trip or the whole library, including every photograph in each stack.

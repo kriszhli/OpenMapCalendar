@@ -6,6 +6,7 @@ import {
   routeCopies,
   routeScale,
   stackCover,
+  zoomDestination,
 } from '../src/journal/atlasProjection.ts';
 import { connections, stops } from '../src/journal/model.ts';
 import { printMoves, spreadPrints } from '../src/journal/printLayout.ts';
@@ -18,6 +19,26 @@ test('the atlas holds its current view between the two zoom thresholds', () => {
     return route;
   });
   assert.deepEqual(modes, [false, false, true, true, true, true, false, false, true, false]);
+});
+
+test('a gesture enters a route only on zoom-in and snaps back relative to its fitted size', () => {
+  assert.equal(zoomDestination(2, 4.9, 2, false), null);
+  assert.equal(zoomDestination(2, 3, 2, false, true), null);
+  assert.equal(zoomDestination(2, 3.5, 2, false, true), 'trip');
+  assert.equal(zoomDestination(4.9, 5, 2, false), 'trip');
+  assert.equal(zoomDestination(8, 7, 2, false), null);
+  assert.equal(zoomDestination(5, 4.5, 2, false), 'global');
+  assert.equal(zoomDestination(2, 1.5, 2, false), 'global');
+
+  for (const fit of [6.4, 7.3, 8.4, 9.8]) {
+    assert.equal(zoomDestination(fit, fit - 1, fit, true), null);
+    assert.equal(zoomDestination(fit + 3, fit, fit, true), null);
+    assert.equal(zoomDestination(fit, fit - 1.5, fit, true), 'global');
+    assert.equal(zoomDestination(fit - 2, fit, fit, true), null);
+  }
+  assert.equal(zoomDestination(6, 4.5, 2, true), 'global');
+  assert.equal(zoomDestination(15, 11, 15, true), null);
+  assert.equal(zoomDestination(15, 10, 15, true), 'global');
 });
 
 test('a shared stack opens the trip with the most local photos and keeps ties stable', () => {

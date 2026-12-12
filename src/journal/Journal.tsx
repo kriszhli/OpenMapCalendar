@@ -176,7 +176,7 @@ export default function Journal({ onTimeline, entry }: Props) {
     () => points.flatMap((stop) => stop.photos.map((photo) => ({ photo, stop }))),
     [points],
   );
-  const navigate = (next: string | null) => {
+  const navigate = useCallback((next: string | null) => {
     setId(next);
     setIndexOpen(false);
     setSelection(null);
@@ -184,7 +184,7 @@ export default function Journal({ onTimeline, entry }: Props) {
     setPicked(null);
     setSearch('');
     setError('');
-  };
+  }, []);
   const select = (stop: Stop) => {
     if (trip?.id !== stop.trip.id) navigate(stop.trip.id);
     setSelection({ key: stop.key });
@@ -691,6 +691,7 @@ export default function Journal({ onTimeline, entry }: Props) {
                 dialogOpen={newTrip || !!viewer}
                 points={points}
                 tripId={trip?.id || null}
+                onTripChange={navigate}
                 focus={focus}
                 onSelect={select}
                 onPick={adding && trip ? setPicked : undefined}
