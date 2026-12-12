@@ -15,7 +15,7 @@ npm run dev
 
 Open the app at [localhost:5173](http://localhost:5173). Vite proxies calendar requests to the Express API on port 3000. For a single server, run `npm run host` and open [localhost:3000](http://localhost:3000). Shell agents only need the API, started with `npm start`. The app and API bind to loopback by default. Set `HOST=0.0.0.0` to share the journal on a trusted LAN. Devices with access can read and edit its contents.
 
-In Calendar Manager, create or select a calendar. Choose its start date, hours and Day, Row or Grid view. Drag to create a block, resize it to adjust the time, and add notes or map locations. Route lines can use a simple curve or a driving route, or you can hide them. An open timeline checks for changes once per second. [Watch the timeline demo](docs/screenshots/DEMO.gif).
+In Calendar Manager, create or select a calendar. Choose its start date, hours and Day, Row or Grid view. Drag to create a block, resize it to adjust the time, and add notes or map locations. Routes follow the selected travel mode by default. The route button on an event cycles through road routing, hidden and schematic connections. An open timeline checks for changes once per second. [Watch the timeline demo](docs/screenshots/DEMO.gif).
 
 ## Explore the travel atlas
 
@@ -29,6 +29,10 @@ The atlas opens on a world map of your trips. A fresh install shows two read-onl
 Use **New trip**, then **Add stop** to set its time, place and travel mode. Find a place by name, pick it on the map, or enter coordinates. **Calendar** opens the timeline editor for resizing events, adding a destination or changing the travel mode. The itinerary shows the departure and arrival times implied by the schedule. Dashed lines connect stops schematically. Previously cached driving geometry appears as a solid route. **Directions** opens the leg in Google Maps for navigation or transit options.
 
 Enter a journal note when you add a stop, or edit the event description on the timeline. Select the stop and choose **Add photos**. JPEG, PNG and WebP files up to 16 MB and 64 megapixels each are supported. Each endpoint has its own photos. The atlas uses small WebP thumbnails and opens the original on demand. Deleting a trip or event removes its attached photographs.
+
+### Road routing
+
+For a new route, the server sends the transport profile and the two coordinates to the [FOSSGIS OSRM service](https://routing.openstreetmap.de/about.html). The provider logs requests. Trip names, dates, notes and photographs stay local. The server spaces requests at least a second apart and stores successful paths in the journal. Set `ROAD_ROUTING=off` before starting the server to use only saved paths.
 
 ## Storage and backup
 
@@ -101,7 +105,7 @@ curl -fsS "$api/api/calendars/CALENDAR_ID/events"
 ```
 
 - Dates use `YYYY-MM-DD` and times use local 24-hour `HH:MM`. Each event fits within one day. Midnight at the end of the day can be written as `24:00`.
-- Optional fields include `description`, a six-digit hex `color`, `location`, `destination`, `transport` (`walking`, `transit`, `driving`, or `bicycling`), and `routeMode` (`simple`, `precise`, or `hidden`). Both map positions take an object such as `{"name":"Penn Station","lat":40.75,"lng":-73.99}`.
+- Optional fields include `description`, a six-digit hex `color`, `location`, `destination`, `transport` (`walking`, `transit`, `driving`, or `bicycling`), and `routeMode` (`precise` by default, `simple` for a schematic connection, or `hidden`). Both map positions take an object such as `{"name":"Penn Station","lat":40.75,"lng":-73.99}`.
 - The timeline expands its hours and can extend forward to 31 days from its start. An empty calendar can start over on a more distant or earlier event date. A populated calendar returns HTTP 422 for a date outside that span. Existing events keep their dates. Overlapping events are allowed.
 - A new event returns HTTP 201 with its calendar ID, revision and saved event. Repeating the same payload and UUID returns HTTP 200 and the same event. Reusing an existing UUID for different details returns HTTP 409. Invalid fields return HTTP 400 and an unknown calendar returns HTTP 404.
 

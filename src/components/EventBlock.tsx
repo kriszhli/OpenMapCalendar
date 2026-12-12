@@ -61,7 +61,7 @@ const EventBlock: React.FC<EventBlockProps> = ({
     const durationMinutes = block.endMinutes - block.startMinutes;
     const isCompact = durationMinutes < 150;  // < 2.5 hours
     const isHalfHour = durationMinutes <= 30;
-    const currentRouteMode = block.routeMode || 'simple';
+    const currentRouteMode = block.routeMode ?? 'precise';
     const PALETTE_ESTIMATED_HEIGHT = 44;
     const PALETTE_GAP = 4;
     const shouldPlacePaletteAbove =
@@ -434,10 +434,10 @@ const EventBlock: React.FC<EventBlockProps> = ({
                         onPointerDown={(e) => e.stopPropagation()}
                         title={
                             currentRouteMode === 'simple'
-                                ? 'Simple route (click for precise)'
+                                ? 'Simple connection (click for automatic routing)'
                                 : currentRouteMode === 'precise'
-                                    ? 'Precise route (click to hide)'
-                                    : 'Route hidden (click for simple)'
+                                    ? 'Follow roads and paths when available (click to hide)'
+                                    : 'Route hidden (click for a simple connection)'
                         }
                     >
                         {currentRouteMode === 'simple' ? (

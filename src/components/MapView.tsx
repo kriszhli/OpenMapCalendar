@@ -1,9 +1,10 @@
 import { addCalendarBasemap } from '../map/basemap';
-import React, { useEffect, useRef, useMemo, useCallback } from 'react';
+import { roadRoute, routeAttribution } from '../map/roadRoutes';
+import React, { useEffect, useRef, useMemo } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import type { PreciseRouteCache, TimeBlock } from '../types';
-import { minutesToTime } from '../types';
+import type { LocationData, TimeBlock } from '../types';
+import { minutesToTime, modeLabels } from '../types';
 import './MapView.css';
 
 interface MapViewProps {
@@ -11,7 +12,7 @@ interface MapViewProps {
     hoveredEventId: string | null;
     onHoverEvent: (id: string | null) => void;
     preciseZoomEnabled?: boolean;
-    onPreciseRouteCacheChange?: (eventId: string, dayIndex: number, cache: PreciseRouteCache | null) => void;
+    currentCalendarId: string | null;
 }
 
 const DEFAULT_CENTER: L.LatLngTuple = [30, 0];
@@ -26,9 +27,6 @@ const escapeHtml = (value: string): string =>
         .replaceAll('"', '&quot;')
         .replaceAll("'", '&#39;');
 
-const isSameCoord = (a: { lat: number; lng: number }, b: { lat: number; lng: number }): boolean =>
-    Math.abs(a.lat - b.lat) < 1e-6 && Math.abs(a.lng - b.lng) < 1e-6;
-
 const tooltipPlacements: Array<{ direction: L.Direction; offset: L.PointExpression }> = [
     { direction: 'top', offset: [0, -12] },
     { direction: 'right', offset: [12, 0] },
@@ -40,51 +38,36 @@ const tooltipPlacements: Array<{ direction: L.Direction; offset: L.PointExpressi
     { direction: 'left', offset: [-14, -8] },
 ];
 
-// ─── OSRM route fetching ───
-async function fetchRoute(
-    startLat: number, startLng: number,
-    endLat: number, endLng: number,
-): Promise<L.LatLngTuple[] | null> {
-    try {
-        const url = `https://router.project-osrm.org/route/v1/driving/${startLng},${startLat};${endLng},${endLat}?overview=full&geometries=geojson`;
-        const res = await fetch(url);
-        const data = await res.json();
-        if (data.code === 'Ok' && data.routes?.[0]?.geometry?.coordinates) {
-            return data.routes[0].geometry.coordinates.map(
-                ([lng, lat]: [number, number]) => [lat, lng] as L.LatLngTuple
-            );
-        }
-    } catch {
-        // No route available.
-    }
-    return null;
+// Reserve the dashed curve for connections without street geometry.
+function schematicRoute(from: LocationData, to: LocationData): L.LatLngTuple[] {
+    const dLat = to.lat - from.lat;
+    const dLng = to.lng - from.lng;
+    return Array.from({ length: 31 }, (_, i) => {
+        const t = i / 30;
+        const bend = 0.4 * t * (1 - t);
+        return [from.lat + t * dLat - bend * dLng, from.lng + t * dLng + bend * dLat];
+    });
 }
+
+const normalLine = { weight: 3, opacity: 0.5 };
+const activeLine = { weight: 4, opacity: 0.8 };
 
 const MapView: React.FC<MapViewProps> = ({
     events,
     hoveredEventId,
     onHoverEvent,
     preciseZoomEnabled = false,
-    onPreciseRouteCacheChange,
+    currentCalendarId,
 }) => {
     const mapRef = useRef<L.Map | null>(null);
     const containerRef = useRef<HTMLDivElement>(null);
-    const markersRef = useRef<Map<string, L.CircleMarker[]>>(new Map());
-    const glowMarkersRef = useRef<Map<string, L.CircleMarker[]>>(new Map());
-    const routesRef = useRef<Map<string, L.Polyline>>(new Map());
+    const hovered = useRef<string | null>(null);
+    const highlights = useRef(new Map<string, { glows: L.CircleMarker[]; routes: L.Polyline[] }>());
 
-    // Group located events by day and sort by start time.
-    const dayLocatedEvents = useMemo(() => {
-        return Object.entries(events)
-            .map(([dayIndex, dayEvents]) => ({
-                dayIndex: Number(dayIndex),
-                events: [...dayEvents]
-                    .filter((ev) => ev.location || ev.destination)
-                    .sort((a, b) => a.startMinutes - b.startMinutes),
-            }))
-            .filter((group) => group.events.length > 0)
-            .sort((a, b) => a.dayIndex - b.dayIndex);
-    }, [events]);
+    // Day view supplies just that day. The full timeline follows the atlas order.
+    const located = useMemo(() => Object.values(events).flat()
+        .filter((event) => event.location || event.destination)
+        .sort((a, b) => a.dayIndex - b.dayIndex || a.startMinutes - b.startMinutes), [events]);
 
     // Initialize map
     useEffect(() => {
@@ -127,49 +110,25 @@ const MapView: React.FC<MapViewProps> = ({
         }
     }, [preciseZoomEnabled]);
 
-    // Handle hover from calendar → highlight pins + route on map
-    const handleCalendarHover = useCallback((eventId: string | null) => {
-        // Reset all glow markers
-        glowMarkersRef.current.forEach((glows) => {
-            glows.forEach((g) => g.setStyle({ opacity: 0, fillOpacity: 0 }));
-        });
-        // Reset all routes to normal
-        routesRef.current.forEach((route) => {
-            route.setStyle({ weight: 3, opacity: 0.4 });
-        });
-
-        if (eventId) {
-            const glows = glowMarkersRef.current.get(eventId);
-            if (glows) {
-                glows.forEach((g) => g.setStyle({ opacity: 0.6, fillOpacity: 0.3 }));
-            }
-            const route = routesRef.current.get(eventId);
-            if (route) {
-                route.setStyle({ weight: 4, opacity: 0.7 });
-                route.bringToFront();
-            }
-        }
-    }, []);
-
     useEffect(() => {
-        handleCalendarHover(hoveredEventId);
-    }, [hoveredEventId, handleCalendarHover]);
+        hovered.current = hoveredEventId;
+        highlights.current.forEach(({ glows, routes }, id) => {
+            const active = id === hoveredEventId;
+            glows.forEach((g) => g.setStyle({ opacity: active ? 0.6 : 0, fillOpacity: active ? 0.3 : 0 }));
+            routes.forEach((line) => {
+                line.setStyle(active ? activeLine : normalLine);
+                if (active) line.bringToFront();
+            });
+        });
+    }, [hoveredEventId]);
 
-    // Sync markers + routes with events
+    // Each render owns one group. Detached groups ignore late routing responses.
     useEffect(() => {
         const map = mapRef.current;
         if (!map) return;
 
-        let isCancelled = false;
-
-        // Remove old markers & routes
-        markersRef.current.forEach((ms) => ms.forEach((m) => m.remove()));
-        glowMarkersRef.current.forEach((ms) => ms.forEach((m) => m.remove()));
-        routesRef.current.forEach((r) => r.remove());
-        markersRef.current.clear();
-        glowMarkersRef.current.clear();
-        routesRef.current.clear();
-
+        const layers = L.layerGroup().addTo(map);
+        const byEvent = highlights.current;
         const bounds: L.LatLng[] = [];
         const labelClusterCounts = new Map<string, number>();
 
@@ -180,16 +139,17 @@ const MapView: React.FC<MapViewProps> = ({
             eventId: string,
             timeText: string,
             titleText: string,
-        ): { marker: L.CircleMarker; glow: L.CircleMarker } => {
+        ) => {
+            const active = hovered.current === eventId;
             const glow = L.circleMarker(latlng, {
                 radius: 20,
                 color,
                 fillColor: color,
-                fillOpacity: 0,
-                opacity: 0,
+                fillOpacity: active ? 0.3 : 0,
+                opacity: active ? 0.6 : 0,
                 weight: 2,
                 className: 'map-pin-highlight',
-            }).addTo(map);
+            }).addTo(layers);
 
             const marker = L.circleMarker(latlng, {
                 radius: 8,
@@ -198,7 +158,7 @@ const MapView: React.FC<MapViewProps> = ({
                 fillOpacity: 1,
                 weight: 1.5,
                 opacity: 0.5,
-            }).addTo(map);
+            }).addTo(layers);
 
             const clusterKey = `${Math.round(latlng.lat / LABEL_CLUSTER_STEP)}:${Math.round(latlng.lng / LABEL_CLUSTER_STEP)}`;
             const clusterIndex = labelClusterCounts.get(clusterKey) ?? 0;
@@ -228,190 +188,52 @@ const MapView: React.FC<MapViewProps> = ({
                 marker.setStyle({ fillOpacity: 1, radius: 8, opacity: 0.5 });
                 glow.setStyle({ opacity: 0, fillOpacity: 0 });
             });
-            return { marker, glow };
+            return glow;
         };
 
-        const drawRoute = (
-            ev: TimeBlock,
-            color: string,
-            mode: 'simple' | 'precise',
-            startLatLng: L.LatLng,
-            endLatLng: L.LatLng,
-        ) => {
-            const routeOpacity = 0.5;
-            const routeWeight = 3;
-            if (mode === 'precise' && (!ev.transport || ev.transport === 'driving')) {
-                const cache = ev.preciseRouteCache;
-                const hasValidCache =
-                    !!cache &&
-                    cache.coords.length > 1 &&
-                    isSameCoord(cache.from, startLatLng) &&
-                    isSameCoord(cache.to, endLatLng);
+        let previous: { place: LocationData; eventId: string } | undefined;
+        for (const event of located) {
+            const color = event.color || '#5B7FBF';
+            const glows: L.CircleMarker[] = [];
+            const routes: L.Polyline[] = [];
+            byEvent.set(event.id, { glows, routes });
 
-                if (hasValidCache) {
-                    const polyline = L.polyline(cache.coords, {
+            // An event with two places can have both an incoming leg and its own journey.
+            for (const endpoint of ['location', 'destination'] as const) {
+                const place = event[endpoint];
+                if (!place) continue;
+                const point = L.latLng(place.lat, place.lng);
+                const time = endpoint === 'location' ? event.startMinutes : event.endMinutes;
+                bounds.push(point);
+                glows.push(createPin(point, color, event.id, minutesToTime(time), (event.title || 'Untitled').trim()));
+
+                const start = previous;
+                previous = { place, eventId: event.id };
+                if (!start || event.routeMode === 'hidden' || point.equals(start.place)) continue;
+
+                const route = roadRoute(currentCalendarId, start.place, place, start.eventId, event);
+                const draw = (coords: [number, number][] | null) => {
+                    if (!map.hasLayer(layers)) return;
+                    const description = coords && route
+                        ? modeLabels[route.profile]
+                        : event.transport === 'transit' ? 'Public transit · schematic' : 'Schematic connection';
+                    const line = L.polyline(coords ?? schematicRoute(start.place, place), {
                         color,
-                        weight: routeWeight,
-                        opacity: routeOpacity,
-                        smoothFactor: 1,
+                        ...(hovered.current === event.id ? activeLine : normalLine),
+                        dashArray: coords ? undefined : '8 6',
+                        attribution: coords ? routeAttribution : undefined,
+                        smoothFactor: 0.25,
                         className: 'map-route-line',
-                    }).addTo(map);
-
-                    polyline.on('mouseover', () => {
-                        onHoverEvent(ev.id);
-                        polyline.setStyle({ weight: 4, opacity: 0.7 });
-                        polyline.bringToFront();
-                    });
-                    polyline.on('mouseout', () => {
-                        onHoverEvent(null);
-                        polyline.setStyle({ weight: 3, opacity: 0.5 });
-                    });
-
-                    routesRef.current.set(ev.id, polyline);
-                    return;
-                }
-
-                fetchRoute(
-                    startLatLng.lat, startLatLng.lng,
-                    endLatLng.lat, endLatLng.lng,
-                ).then((coords) => {
-                    if (isCancelled || !coords || !mapRef.current) return;
-                    const polyline = L.polyline(coords, {
-                        color,
-                        weight: routeWeight,
-                        opacity: routeOpacity,
-                        smoothFactor: 1,
-                        className: 'map-route-line',
-                    }).addTo(mapRef.current);
-
-                    polyline.on('mouseover', () => {
-                        onHoverEvent(ev.id);
-                        polyline.setStyle({ weight: 4, opacity: 0.7 });
-                        polyline.bringToFront();
-                    });
-                    polyline.on('mouseout', () => {
-                        onHoverEvent(null);
-                        polyline.setStyle({ weight: 3, opacity: 0.5 });
-                    });
-
-                    routesRef.current.set(ev.id, polyline);
-
-                    const newCache: PreciseRouteCache = {
-                        from: { name: '', lat: startLatLng.lat, lng: startLatLng.lng },
-                        to: { name: '', lat: endLatLng.lat, lng: endLatLng.lng },
-                        coords: coords.map(([lat, lng]) => [lat, lng] as [number, number]),
-                    };
-                    onPreciseRouteCacheChange?.(ev.id, ev.dayIndex, newCache);
-                });
-                return;
+                    }).addTo(layers);
+                    line.bindTooltip(escapeHtml(`${start.place.name} → ${place.name} · ${description}`));
+                    line.on('mouseover', () => onHoverEvent(event.id));
+                    line.on('mouseout', () => onHoverEvent(null));
+                    routes.push(line);
+                };
+                if (route && !route.cached) void route.load().then(draw);
+                else draw(route?.cached ?? null);
             }
-
-            const midLat = (startLatLng.lat + endLatLng.lat) / 2;
-            const midLng = (startLatLng.lng + endLatLng.lng) / 2;
-            const dLat = endLatLng.lat - startLatLng.lat;
-            const dLng = endLatLng.lng - startLatLng.lng;
-            const dist = Math.sqrt(dLat * dLat + dLng * dLng) || 0.000001;
-            const offset = dist * 0.2;
-            const ctrlLat = midLat + (-dLng / dist) * offset;
-            const ctrlLng = midLng + (dLat / dist) * offset;
-
-            const NUM_POINTS = 30;
-            const curvePoints: L.LatLngTuple[] = [];
-            for (let i = 0; i <= NUM_POINTS; i++) {
-                const t = i / NUM_POINTS;
-                const invT = 1 - t;
-                const lat = invT * invT * startLatLng.lat + 2 * invT * t * ctrlLat + t * t * endLatLng.lat;
-                const lng = invT * invT * startLatLng.lng + 2 * invT * t * ctrlLng + t * t * endLatLng.lng;
-                curvePoints.push([lat, lng]);
-            }
-
-            const polyline = L.polyline(curvePoints, {
-                color,
-                weight: routeWeight,
-                opacity: routeOpacity,
-                smoothFactor: 1,
-                dashArray: '8, 6',
-                className: 'map-route-line',
-            }).addTo(map);
-
-            polyline.on('mouseover', () => {
-                onHoverEvent(ev.id);
-                polyline.setStyle({ weight: 4, opacity: 0.7 });
-                polyline.bringToFront();
-            });
-            polyline.on('mouseout', () => {
-                onHoverEvent(null);
-                polyline.setStyle({ weight: 3, opacity: 0.5 });
-            });
-
-            routesRef.current.set(ev.id, polyline);
-        };
-
-        dayLocatedEvents.forEach(({ events: dayEvents }) => {
-            dayEvents.forEach((ev, index) => {
-                const color = ev.color || '#5B7FBF';
-                const eventMarkers: L.CircleMarker[] = [];
-                const eventGlows: L.CircleMarker[] = [];
-                const startTimeLabel = minutesToTime(ev.startMinutes);
-                const endTimeLabel = minutesToTime(ev.endMinutes);
-                const eventTitle = (ev.title || 'Untitled').trim();
-
-                if (ev.location) {
-                    const latlng = L.latLng(ev.location.lat, ev.location.lng);
-                    bounds.push(latlng);
-                    const { marker, glow } = createPin(
-                        latlng,
-                        color,
-                        ev.id,
-                        startTimeLabel,
-                        eventTitle,
-                    );
-                    eventMarkers.push(marker);
-                    eventGlows.push(glow);
-                }
-
-                if (ev.destination) {
-                    const latlng = L.latLng(ev.destination.lat, ev.destination.lng);
-                    bounds.push(latlng);
-                    const { marker, glow } = createPin(
-                        latlng,
-                        color,
-                        ev.id,
-                        endTimeLabel,
-                        eventTitle,
-                    );
-                    eventMarkers.push(marker);
-                    eventGlows.push(glow);
-                }
-
-                markersRef.current.set(ev.id, eventMarkers);
-                glowMarkersRef.current.set(ev.id, eventGlows);
-
-                const mode = ev.routeMode || 'simple';
-                if (mode === 'hidden') return;
-
-                if (ev.location && ev.destination) {
-                    const startLatLng = L.latLng(ev.location.lat, ev.location.lng);
-                    const endLatLng = L.latLng(ev.destination.lat, ev.destination.lng);
-                    drawRoute(ev, color, mode, startLatLng, endLatLng);
-                    return;
-                }
-
-                const currentEndpoint = ev.destination ?? ev.location;
-                const previousEvent = dayEvents[index - 1];
-                const previousEndpoint = previousEvent?.destination ?? previousEvent?.location;
-                if (!currentEndpoint || !previousEndpoint) {
-                    if (ev.preciseRouteCache) {
-                        onPreciseRouteCacheChange?.(ev.id, ev.dayIndex, null);
-                    }
-                    return;
-                }
-
-                const startLatLng = L.latLng(previousEndpoint.lat, previousEndpoint.lng);
-                const endLatLng = L.latLng(currentEndpoint.lat, currentEndpoint.lng);
-                drawRoute(ev, color, mode, startLatLng, endLatLng);
-            });
-        });
+        }
 
         // Fit bounds
         if (bounds.length > 0) {
@@ -423,11 +245,12 @@ const MapView: React.FC<MapViewProps> = ({
         }
 
         return () => {
-            isCancelled = true;
+            layers.remove();
+            byEvent.clear();
         };
-    }, [dayLocatedEvents, onHoverEvent, onPreciseRouteCacheChange]);
+    }, [located, onHoverEvent, currentCalendarId]);
 
-    const hasLocations = dayLocatedEvents.length > 0;
+    const hasLocations = located.length > 0;
 
     return (
         <div className="map-section">

@@ -7,6 +7,7 @@ export interface LocationData {
 }
 
 export interface PreciseRouteCache {
+    profile?: Exclude<keyof typeof modeLabels, 'transit'>; // older entries are driving routes
     from: LocationData;
     to: LocationData;
     coords: [number, number][];
@@ -30,8 +31,8 @@ export interface TimeBlock {
     location?: LocationData;      // start / origin
     destination?: LocationData;   // end / destination (route planning)
     transport?: keyof typeof modeLabels;
-    routeMode?: 'simple' | 'precise' | 'hidden'; // default 'simple' (bezier curve)
-    preciseRouteCache?: PreciseRouteCache;
+    routeMode?: 'simple' | 'precise' | 'hidden'; // default to road routing when available
+    preciseRouteCache?: PreciseRouteCache; // Legacy driving geometry from saved calendars
 }
 
 export const PALETTE_COLORS = [

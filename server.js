@@ -1,5 +1,6 @@
 import express from 'express';
 import { cartoRouter } from './lib/carto.js';
+import { roadRoutes } from './lib/road-routes.js';
 import { existsSync } from 'node:fs';
 import { openJournal } from './lib/journal-db.js';
 import { journalRoutes, photosByEvent } from './lib/journal-api.js';
@@ -147,6 +148,7 @@ app.use('/api/calendars/:id', (req, res, next) => {
     next();
 });
 journalRoutes(app, calendars);
+roadRoutes(app, calendars.db, { online: process.env.ROAD_ROUTING !== 'off' });
 const saveState = (cal, state) => {
     const next = { ...cal, state, revision: cal.revision + 1, updatedAt: new Date().toISOString() };
     calendars.save(next);
