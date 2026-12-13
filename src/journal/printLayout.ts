@@ -2,6 +2,19 @@ type Point = { x: number; y: number };
 
 type Stack = { cover: string; ids: string[] };
 
+// A photo keeps its angle when a different stack splits earlier in the list.
+export function printTilt(id: string) {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+  return [-5, 3, 4, -4, -3, 5, 2][hash % 7];
+}
+
+// Splitting and rejoining have slightly different thresholds. A small
+// reversal near the boundary shouldn't repeatedly reveal the same photo.
+export function stackThreshold(sameStack?: boolean) {
+  return sameStack === undefined ? 1 : sameStack ? 1.08 : 0.92;
+}
+
 // A group can split and absorb a neighbor in the same zoom step. Follow
 // each visible photo by ID, independent of its stop, stack order or size.
 export function printMoves<T extends Stack>(before: T[], after: T[]) {
@@ -139,4 +152,34 @@ export function spreadPrints(
   }
 
   return { width: size, centers };
+}
+
+// The initial layout optimizes the whole board. On subsequent zooms, keep
+// the pin-to-print vector for as many surviving photos as possible. Only
+// evict a photo when it would obscure a pin or overlap another print.
+export function retainPositions(
+  anchors: Point[],
+  previous: (Point | undefined)[],
+  layout: { width: number; centers: Point[] },
+) {
+  const { width, centers } = layout;
+  const fixed = new Set<number>();
+  const overlap = (a: Point, b: Point) =>
+    Math.abs(a.x - b.x) < width * 1.08 && Math.abs(a.y - b.y) < width * 1.2;
+  for (const [i, offset] of previous.entries()) {
+    if (!offset) continue;
+    const point = { x: anchors[i].x + offset.x, y: anchors[i].y + offset.y };
+    if (anchors.some((pin) =>
+      Math.abs(point.x - pin.x) < width * 0.55 + 30 && Math.abs(point.y - pin.y) < width * 0.61 + 16
+    )) continue;
+    const conflicts = centers.flatMap((p, j) => j !== i && overlap(p, point) ? [j] : []);
+    if (conflicts.length) {
+      const j = conflicts[0];
+      if (conflicts.length > 1 || fixed.has(j) || overlap(centers[i], point)) continue;
+      centers[j] = centers[i];
+    }
+    centers[i] = point;
+    fixed.add(i);
+  }
+  return centers;
 }

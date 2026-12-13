@@ -1,29 +1,80 @@
 import L from 'leaflet';
+import { pixelOrigin } from '../map/smoothProjection';
 import { countries } from './world';
 import { connections, type Stop } from './model';
 import { nearestStops, stackCover, worldIndex } from './atlasProjection';
 
 export const motion = () => !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-// Leaflet normally scales the starting SVG until a flight lands. A flight
-// from continent to street level can magnify a two-pixel line 4,000 times.
-// Reproject at intermediate scales, using Leaflet's own view reset handler.
+// Transform the route group inside the SVG so non-scaling strokes keep
+// their screen width. A new projection is only needed for more detail or
+// when the clipped edges of the previous frame would enter the viewport.
 export class FlightRenderer extends L.SVG {
+  declare protected _rootGroup: SVGGElement;
+  declare protected _bounds: L.Bounds;
+
   override getEvents() {
     const events = super.getEvents!();
-    const zoom = events.zoom;
+    const scaleCoastlines = events.zoom;
     const geography = this.options.pane === 'atlasOffline';
-    let last = -Infinity;
-    events.zoom = (event) => {
-      const z = event.target.getZoom();
-      // Refresh sooner on the way out, before the clipped SVG shrinks
-      // inside the viewport. On the way in we can reuse more coastline.
-      const step = geography ? (z < last ? 0.6 : 1.5) : 0.35;
-      if (('flyTo' in event || 'pinch' in event) && Math.abs(z - last) > step) {
-        last = z;
-        events.viewreset.call(this, event);
-      } else zoom.call(this, event);
+    const map = this._map;
+    let origin = map.getPixelOrigin();
+    let level = map.getZoom();
+    const reset = () => {
+      origin = map.getPixelOrigin();
+      level = map.getZoom();
+      if (!geography) this._rootGroup.removeAttribute('transform');
     };
+    this.on('update', reset);
+    this.once('remove', () => this.off('update', reset));
+
+    const reproject = (event: L.LeafletEvent) => {
+      events.zoomend.call(this, event);
+      events.moveend.call(this, event);
+    };
+    const transform = (shift: L.Point, scale: number) => {
+      this._rootGroup.setAttribute('transform', `translate(${shift.x} ${shift.y}) scale(${scale})`);
+    };
+    events.zoom = (event) => {
+      const delta = map.getZoom() - level;
+      if (geography) {
+        // Leave coastlines on the compositor during short movements.
+        if (delta < -0.6 || delta > 1.5) reproject(event);
+        else scaleCoastlines.call(this, event);
+        return;
+      }
+      const scale = map.getZoomScale(map.getZoom(), level);
+      const shift = origin.multiplyBy(scale).subtract(map.getPixelOrigin());
+      const start = map.containerPointToLayerPoint([0, 0]);
+      const end = start.add(map.getSize());
+      const inFrame = (p: L.Point) => this._bounds.contains(p.subtract(shift).divideBy(scale));
+      if (delta > 1 || !inFrame(start) || !inFrame(end)) {
+        reproject(event);
+      } else transform(shift, scale);
+    };
+    if (!geography) {
+      events.viewreset = reproject;
+      // Leaflet finishes a two-finger pinch with a native zoom animation.
+      // Use the same group for that last frame and for the zoom buttons.
+      // Scaling the outer SVG here would apply the whole gesture twice.
+      if (events.zoomanim) {
+        events.zoomanim = (event) => {
+          const { center, zoom } = event as L.ZoomAnimEvent;
+          const scale = map.getZoomScale(zoom, level);
+          transform(origin.multiplyBy(scale).subtract(pixelOrigin(map, center, zoom)), scale);
+        };
+      }
+      // A road can finish loading mid-gesture. It arrives in the current
+      // coordinate system, so bring older paths into that frame first.
+      events.layeradd = (event) => {
+        const layer = (event as L.LayerEvent).layer;
+        if (
+          layer instanceof L.Polyline &&
+          layer.getElement()?.parentNode === this._rootGroup &&
+          this._rootGroup.hasAttribute('transform')
+        ) reproject(event);
+      };
+    }
     return events;
   }
 }

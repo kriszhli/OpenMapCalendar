@@ -1,4 +1,5 @@
 import L from 'leaflet';
+import { AtlasTiles } from './smoothProjection';
 import './basemap.css';
 
 const attribution =
@@ -14,13 +15,13 @@ export function addCalendarBasemap(map: L.Map, options?: { voyager: boolean }) {
   const style = () => (document.documentElement.dataset.theme === 'bright' ? 'light' : 'dark');
   const url = (theme: string, layer: string) => `/api/maps/carto/tiles/${theme}_${layer}/{z}/{x}/{y}{r}.png`;
   const original = L.layerGroup();
-  const voyager = L.tileLayer('/api/maps/carto/tiles/voyager/{z}/{x}/{y}{r}.png', { attribution, ...zoom });
+  const voyager = new AtlasTiles('/api/maps/carto/tiles/voyager/{z}/{x}/{y}{r}.png', { attribution, ...zoom });
   let theme = style();
   function setOriginalTiles() {
     original.clearLayers();
-    const base = L.tileLayer(url(theme, 'nolabels'), { attribution, ...zoom, zIndex: 1 });
+    const base = new AtlasTiles(url(theme, 'nolabels'), { attribution, ...zoom, zIndex: 1 });
     original.addLayer(base);
-    original.addLayer(L.tileLayer(url(theme, 'only_labels'), { ...zoom, zIndex: 2 }));
+    original.addLayer(new AtlasTiles(url(theme, 'only_labels'), { ...zoom, zIndex: 2 }));
     return base;
   }
   const base = setOriginalTiles();

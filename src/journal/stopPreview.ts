@@ -111,7 +111,7 @@ export function stopPreview(map: L.Map, onSelect: (stop: Stop) => void) {
     // Zooming can move a different pin under a stationary pointer.
     // Only open a hover preview when the user moves over the pin.
     pin.addEventListener('pointermove', (e) => {
-      if (e.pointerType !== 'touch' && !e.buttons) show();
+      if (e.pointerType !== 'touch' && !e.buttons && !host.classList.contains('atlas-moving')) show();
     });
     pin.addEventListener('pointerleave', scheduleClose);
     pin.addEventListener('focus', () => {

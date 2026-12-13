@@ -9,7 +9,7 @@ import {
   zoomDestination,
 } from '../src/journal/atlasProjection.ts';
 import { connections, stops } from '../src/journal/model.ts';
-import { printMoves, spreadPrints } from '../src/journal/printLayout.ts';
+import { printMoves, printTilt, retainPositions, spreadPrints, stackThreshold } from '../src/journal/printLayout.ts';
 import { samples } from '../src/journal/samples.ts';
 
 test('the atlas holds its current view between the two zoom thresholds', () => {
@@ -52,6 +52,41 @@ test('a shared stack opens the trip with the most local photos and keeps ties st
   assert.equal(stackCover([second, first]), second);
   assert.equal(stackCover([{ ...first, photos: [] }, second]), second);
   assert.equal(stackCover(bay.map((s) => ({ ...s, photos: [] }))).trip.id, 'bay-area');
+});
+
+test('a small zoom reversal does not keep splitting and rejoining the same two pins', () => {
+  let together;
+  const grouped = [0.96, 1.02, 0.99, 1.12, 1.02, 0.97, 0.89, 1.03].map((distance) => {
+    together = distance < stackThreshold(together);
+    return together;
+  });
+  assert.deepEqual(grouped, [true, true, true, false, false, false, true, true]);
+});
+
+test('a new stack can take a spare slot without shifting the original print relative to its pin', () => {
+  const anchors = [{ x: 300, y: 180 }, { x: 500, y: 180 }];
+  const spare = { x: 440, y: 320 };
+  const positions = retainPositions(anchors, [{ x: -115, y: 5 }, undefined], {
+    width: 100,
+    centers: [spare, { x: 200, y: 186 }],
+  });
+  assert.deepEqual(positions, [{ x: 185, y: 185 }, spare]);
+
+  // An old offset is disposable if the new pin would be hidden under it.
+  const clear = [{ x: 190, y: 180 }, { x: 620, y: 180 }];
+  assert.deepEqual(retainPositions(anchors, [{ x: 180, y: 0 }, undefined], {
+    width: 100, centers: [...clear],
+  }), clear);
+});
+
+test('regrouping Bay Area photos keeps their individual angles', () => {
+  const photos = stops(samples.find((trip) => trip.id === 'bay-area')).flatMap((s) => s.photos);
+  const tilts = new Map(photos.map(({ id }) => [id, printTilt(id)]));
+  assert.ok(new Set(tilts.values()).size > 1);
+  for (const { id } of photos.reverse()) {
+    assert.equal(printTilt(id), tilts.get(id));
+    assert.ok(Math.abs(printTilt(id)) <= 5);
+  }
 });
 
 test('prints split from and merge into the stack owning each photo', () => {

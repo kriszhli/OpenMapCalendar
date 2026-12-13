@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import L from 'leaflet';
+import { AtlasViewport } from '../map/smoothProjection';
 import 'leaflet/dist/leaflet.css';
 import {
   ArrowLeft,
@@ -33,15 +34,9 @@ import {
   type Expansion,
 } from './atlasCamera';
 import { nearestStops, routeScale, worldIndex, zoomDestination } from './atlasProjection';
-import { movePrints, type Print, type PrintFrame } from './printMotion';
-import { stopPreview } from './stopPreview';
-import {
-  addExpandedPrints,
-  addPrint,
-  addRoutes,
-  groupStops,
-  positionStacks,
-} from './atlasLayers';
+import { createAtlasScene } from './atlasScene';
+import type { PrintFrame } from './printMotion';
+import { addRoutes, groupStops } from './atlasLayers';
 import { dayLabel, type Photo, type Stop } from './model';
 import type { LocationData } from '../types';
 import './atlas.css';
@@ -59,6 +54,16 @@ interface Props {
 }
 
 type Detail = Expansion & Pick<Props, 'tripId' | 'focus'> & { focusPhoto?: string; unfold: boolean };
+
+// Start a bounded set of thumbnails before street tiles fill the request
+// queue. The papers can then separate as the camera arrives.
+function preloadCovers(covers: Photo[]) {
+  for (const photo of covers.slice(0, 12)) {
+    const image = new window.Image();
+    image.fetchPriority = 'high';
+    image.src = photo.thumb;
+  }
+}
 
 export default function AtlasMap({
   points,
@@ -78,8 +83,9 @@ export default function AtlasMap({
   const [expansion, setExpansion] = useState<Detail | null>(null);
   const pending = useRef<Detail | null>(null);
   const arriving = useRef<{ stop: Stop; camera?: Camera } | null>(null);
+  const flight = useRef<Camera | null>(null);
   const scripted = useRef(false);
-  const lastExpansion = useRef<Expansion | null>(null);
+  const scene = useRef<ReturnType<typeof createAtlasScene> | null>(null);
   const previousPrints = useRef<PrintFrame[]>([]);
   const [meridian, setMeridian] = useState(0);
   const [{ zoom, route }, setScale] = useState({ zoom: 2, route: false });
@@ -100,9 +106,10 @@ export default function AtlasMap({
   const active = points[tourIndex];
   const playing = tour?.playing;
   const picking = !!onPick;
-  const overview = !route && !streets && !picking;
+  const overview = !route && !picking;
+  const showStreets = !overview || streets;
   const fitted = useRef<{
-    tripId: string | null;
+    scope: string;
     hasStops: boolean;
     size: L.Point;
     frame: Camera;
@@ -127,9 +134,10 @@ export default function AtlasMap({
     setExpansion(null);
   }
 
-  // Leaflet starts a flight synchronously, even with reduced motion.
-  // Only a user's zoom should change which itinerary is open.
+  // Keep the requested frame through arrival (including an instant fit
+  // with reduced motion). A manual move releases it for free placement.
   const fly = useCallback((target: Camera, duration = 1.1, animate = true) => {
+    flight.current = target;
     scripted.current = true;
     try {
       ref.current?.flyTo(target.center, target.zoom, { animate: animate && motion(), duration });
@@ -158,7 +166,7 @@ export default function AtlasMap({
       const pin = key ? points.find((s) => s.key === key) : undefined;
       const stop = pin ?? routeNear(map, points, anchor ?? map.getCenter());
       if (!stop) return;
-      const center = pin ? L.latLng(pin.place) : anchor ?? map.getCenter();
+      const center = pin ? L.latLng(pin.place) : (anchor ?? map.getCenter());
       arriving.current = { stop, camera: { center, zoom } };
       onTripChange(stop.trip.id);
     }
@@ -170,7 +178,7 @@ export default function AtlasMap({
 
   useEffect(() => {
     if (!host.current) return;
-    const map = L.map(host.current, {
+    const map = new AtlasViewport(host.current, {
       zoomControl: false,
       renderer: new FlightRenderer({ pane: 'atlasRoutes', padding: 0.25 }),
       minZoom: 0,
@@ -232,8 +240,14 @@ export default function AtlasMap({
       gesture = null;
       if (input) settleZoom(map, input.from, input.anchor, input.key);
     });
-    const endReveal = () => map.getContainer().classList.remove('revealing');
-    map.on('dragstart zoomstart', endReveal);
+    const container = map.getContainer();
+    map.on('movestart', () => {
+      if (!scripted.current) flight.current = null;
+      container.classList.remove('revealing');
+      container.classList.add('atlas-moving');
+      container.querySelector('.over-print')?.classList.remove('over-print');
+    });
+    map.on('moveend', () => container.classList.remove('atlas-moving'));
     map.on('dragstart', () => {
       takeControl();
       map.stop();
@@ -254,13 +268,14 @@ export default function AtlasMap({
       map.remove();
       ref.current = null;
       pending.current = null;
+      flight.current = null;
       fitted.current = null;
     };
   }, []);
 
   useEffect(() => {
-    if (!overview && ref.current) return addCalendarBasemap(ref.current, { voyager });
-  }, [overview, voyager]);
+    if (showStreets && ref.current) return addCalendarBasemap(ref.current, { voyager });
+  }, [showStreets, voyager]);
 
   // Leave a manually panned map alone during the journal's background refreshes.
   useEffect(() => {
@@ -268,28 +283,43 @@ export default function AtlasMap({
     if (!map) return;
     const hasStops = points.length > 0;
     const previous = fitted.current;
+    const scope = tripId ?? JSON.stringify([...new Set(points.map((s) => s.trip.id))]);
     map.invalidateSize();
     const currentSize = map.getSize();
     if (
       previous &&
-      previous.tripId === tripId &&
+      previous.scope === scope &&
       previous.hasStops === hasStops &&
       previous.size.equals(currentSize)
     )
       return;
     const animate = !!previous?.hasStops && hasStops;
-    const frame = frameStops(map, points, !!tripId);
-    fitted.current = { tripId, hasStops, size: currentSize, frame };
+    const extent = frameStops(map, points, !!tripId);
+    let frame = extent;
+    // A transcontinental itinerary cannot fit on screen at street scale.
+    // Open its first local stretch and keep "Fit all" for the complete extent.
+    if (tripId && hasStops && !routeScale(frame.zoom, false)) {
+      const start = points[0];
+      const local = points.filter(
+        (s) => s.event.dayIndex === start.event.dayIndex && map.distance(start.place, s.place) < 100_000,
+      );
+      frame = frameStops(map, local, true);
+    }
+    fitted.current = { scope, hasStops, size: currentSize, frame };
     pending.current = null;
     const arrival = arriving.current;
     arriving.current = null;
     if (focus || active || expansion) return;
+    if (tripId && animate && photos && motion()) {
+      const groups = groupStops(map, points, frame.zoom, true, !routeScale(frame.zoom, false));
+      preloadCovers(groups.flatMap(({ stop }) => stop.photos.slice(0, 1)));
+    }
     if (arrival && arrival.stop.trip.id === tripId) {
       // Frame a local trip in the resized map. For a trip spanning the
       // world, stay on the part of the journey the user just approached.
-      if (arrival.camera && arrival.camera.zoom >= frame.zoom && routeScale(arrival.camera.zoom, false)) {
+      if (arrival.camera && arrival.camera.zoom >= extent.zoom && routeScale(arrival.camera.zoom, false)) {
         if (!map.getBounds().pad(-0.15).contains(arrival.camera.center)) fly(arrival.camera, 0.35);
-      } else if (!routeScale(frame.zoom, false)) {
+      } else if (!routeScale(extent.zoom, false)) {
         const local = routeView(map, [arrival.stop], points, points, routes);
         fly(local.target);
       } else {
@@ -298,7 +328,7 @@ export default function AtlasMap({
     } else {
       fly(frame, tripId ? 1.1 : 0.75, animate);
     }
-  }, [points, tripId, focus, size, active, expansion, fly, routes]);
+  }, [points, tripId, focus, size, active, expansion, fly, routes, photos]);
 
   const populated = points.length > 0;
   useEffect(() => {
@@ -343,185 +373,125 @@ export default function AtlasMap({
     };
   }, [points]);
 
+  const album = expansion?.unfold ? expansion : null;
+  const activeKey = active?.key;
+  // Road geometry has its own lifetime. Splitting a photo stack never
+  // detaches a street path, its tooltip, or a pending route request.
+  useEffect(() => {
+    const map = ref.current;
+    if (!map || !routes || !route) return;
+    const layer = L.layerGroup().addTo(map);
+    addRoutes(layer, map, points, meridian, activeKey, album?.keys);
+    return () => {
+      map.removeLayer(layer);
+    };
+  }, [points, routes, route, meridian, activeKey, album]);
+
+  useEffect(() => {
+    const map = ref.current;
+    if (!map || !picked) return;
+    const pin = L.circleMarker(picked, {
+      pane: 'atlasRoutes',
+      radius: 8,
+      color: '#ad3620',
+      weight: 2,
+      fillColor: '#df5836',
+      fillOpacity: 1,
+    }).addTo(map);
+    return () => {
+      pin.remove();
+    };
+  }, [picked]);
+
   useEffect(() => {
     const map = ref.current;
     if (!map) return;
-    const layer = L.layerGroup().addTo(map);
     const visible = nearestStops(points, meridian);
     const original = (s: Stop) => points.find((p) => p.key === s.key) ?? s;
-    const preview = picking
-      ? null
-      : stopPreview(map, (stop) => {
-          setTour(null);
-          callbacks.current.onSelect(original(stop));
-        });
-    const displayPhotos = photos && !picking;
-    const prints: Print[] = [];
-    const width = printWidth(map);
-    const centerKey = active?.key ?? focus?.key;
-    // A regional stack can split into smaller stacks as the camera gets closer.
-    // Only spread individual prints when the user reaches a local cluster.
-    const album = expansion?.unfold ? expansion : null;
-    const expandedStops = album ? visible.filter((s) => album.keys.has(s.key)) : [];
-    const rest = album ? visible.filter((s) => !album.keys.has(s.key)) : visible;
-    const groups = groupStops(map, rest, zoom, displayPhotos, overview, centerKey);
-    const stacks =
-      !album && !active && displayPhotos && !overview && rest.length > albumLimit
-        ? positionStacks(map, groups)
-        : null;
-    if (routes) {
-      const board = overview ? new Map<string, Stop>() : null;
-      if (board) {
-        for (const { stop, members } of groups) {
-          for (const member of members) board.set(member.key, stop);
-        }
-      }
-      addRoutes(layer, map, points, board, meridian, active?.key, album?.keys);
-    }
-    if (album) {
-      groups.push(...groupStops(map, expandedStops, zoom, false, overview, centerKey));
-      if (displayPhotos) {
-        const individual = addExpandedPrints(layer, map, expandedStops, album.target, (s, photo, el) =>
-          callbacks.current.onPhoto(original(s), photo, el),
-        );
-        prints.push(...individual);
-      }
-    }
-    for (const [index, group] of groups.entries()) {
-      const { stop, members } = group;
-      const stack = stacks?.get(stop.key);
-      const expanded = album?.keys.has(stop.key);
-      if (displayPhotos && stop.photos.length && !expanded) {
-        const ids = members.flatMap((s) => s.photos.map((photo) => photo.id));
-        const featured = active?.key === stop.key;
-        // Keep a vertical route visible on a short split-screen map by
-        // moving the bottom print beside the label when it won't fit below.
-        const pin = map.latLngToContainerPoint(stop.place);
-        const size = map.getSize();
-        const southern = !featured && pin.y > size.y / 2;
-        const below = overview ? stop.place.lat < 0 : southern && pin.y + width * 1.12 + 86 < size.y;
-        const offset =
-          !overview && southern && !below && size.y < 470 && size.x > 190 + 2 * width
-            ? L.point((pin.x < size.x / 2 ? 1 : -1) * (90 + width / 2), -width * 0.3)
-            : undefined;
-        const zoomIn = ids.length > 1 || ((!tripId || overview) && !featured);
-        const print = addPrint(
-          layer,
-          stop,
-          {
-            index,
-            ids,
-            width: stack?.width ?? width,
-            below,
-            board: overview,
-            offset: stack?.offset ?? offset,
-            featured,
-            lift: featured && lastFeatured.current !== stop.key,
-            zoomIn,
-          },
-          (el) => {
-            if (!zoomIn) {
-              callbacks.current.onPhoto(original(stop), stop.photos[0], el);
-              return;
-            }
+    const current = createAtlasScene(
+      map,
+      {
+        visible,
+        overview,
+        photos: photos && !picking,
+        picking,
+        album,
+        allTrips: !tripId,
+        centerKey: activeKey ?? focus?.key,
+        featuredKey: activeKey,
+        lift: lastFeatured.current !== activeKey,
+        select(stop) {
+          if (picking) callbacks.current.onPick?.(original(stop).place);
+          else {
             setTour(null);
-            if (!tripId) {
-              arriving.current = { stop: original(stop) };
-              onTripChange(stop.trip.id);
-              return;
-            }
-            const route = routeView(map, members, visible, points, routes);
-            const next = groupStops(map, members, route.target.zoom, true, false);
-            const unfold = ids.length <= albumLimit || next.length === 1;
-            const view = {
-              ...route,
-              unfold,
-              tripId,
-              focus,
-              focusPhoto: el.matches(':focus-visible') ? stop.photos[0].id : undefined,
-            };
-            // Let the grouped thumbnails load while the camera approaches.
-            const covers = unfold
-              ? members.flatMap((s) => s.photos)
-              : next.flatMap((g) => g.stop.photos.slice(0, 1));
-            for (const photo of covers.slice(0, 12)) new window.Image().src = photo.thumb;
-            pending.current = view;
-            fly(view.target);
-            // At maximum zoom there may be no zoom event to wait for.
-            if (view.target.zoom === view.origin.zoom) {
-              pending.current = null;
-              setExpansion(view);
-            }
-          },
-        );
-        prints.push(print);
-      }
-      const dot = overview || picking;
-      const marker = document.createElement('span');
-      marker.className = dot ? 'atlas-dot' : 'atlas-stop-marker';
-      marker.dataset.stopKey = stop.key;
-      if ((active ?? focus)?.key === stop.key) marker.classList.add('current');
-      if (!dot) {
-        const time = document.createElement('b');
-        time.textContent = stop.time;
-        const place = document.createElement('span');
-        place.textContent = stop.place.name;
-        marker.append(time);
-        if (!stack) marker.append(place);
-      }
-      const pin = L.marker(stop.place, {
-        icon: L.divIcon({
-          className: dot ? 'atlas-dot-target' : 'time-pin',
-          html: marker,
-          iconSize: dot ? [32, 32] : [stack ? 60 : 140, 32],
-        }),
-        keyboard: true,
-        zIndexOffset: overview ? 5000 : 1000,
-        riseOnHover: true,
-      }).addTo(layer);
-      if (preview) preview.bind(pin, stop, overview);
-      else pin.on('click', () => callbacks.current.onPick?.(original(stop).place));
-    }
-    const focusPhoto = expansion?.focusPhoto;
-    if (focusPhoto && lastExpansion.current !== expansion) {
-      const owner = prints.find(({ ids }) => ids.includes(focusPhoto));
-      owner?.face.parentElement?.focus({ preventScroll: true });
-    }
-    lastExpansion.current = expansion;
-    lastFeatured.current = active?.key;
-    if (map.getContainer().classList.contains('revealing')) previousPrints.current = [];
-    const capture = displayPhotos && !active && motion() ? movePrints(previousPrints.current, prints) : null;
+            callbacks.current.onSelect(original(stop));
+          }
+        },
+        view: (stop, photo, el) => callbacks.current.onPhoto(original(stop), photo, el),
+        open({ stop, members }, el) {
+          setTour(null);
+          if (!tripId) {
+            arriving.current = { stop: original(stop) };
+            onTripChange(stop.trip.id);
+            return;
+          }
+          const route = routeView(map, members, visible, points, routes);
+          const next = groupStops(map, members, route.target.zoom, true, false);
+          const count = members.reduce((total, s) => total + s.photos.length, 0);
+          const unfold = count <= albumLimit || next.length === 1;
+          const view = {
+            ...route,
+            unfold,
+            tripId,
+            focus,
+            focusPhoto: el.matches(':focus-visible') ? stop.photos[0].id : undefined,
+          };
+          // Let the grouped thumbnails load while the camera approaches.
+          const covers = unfold
+            ? members.flatMap((s) => s.photos)
+            : next.flatMap((g) => g.stop.photos.slice(0, 1));
+          preloadCovers(covers);
+          pending.current = view;
+          fly(view.target);
+          if (view.target.zoom === view.origin.zoom) {
+            pending.current = null;
+            setExpansion(view);
+          }
+        },
+      },
+      previousPrints.current,
+    );
+    current.update(flight.current);
     previousPrints.current = [];
-    if (picked)
-      L.circleMarker(picked, {
-        pane: 'atlasRoutes',
-        radius: 8,
-        color: '#ad3620',
-        fillColor: '#df5836',
-        fillOpacity: 1,
-      }).addTo(layer);
+    lastFeatured.current = activeKey;
+    scene.current = current;
     return () => {
-      previousPrints.current = capture?.() ?? [];
-      preview?.remove();
-      map.removeLayer(layer);
+      previousPrints.current = current.remove();
+      scene.current = null;
     };
   }, [
     points,
     meridian,
-    zoom,
     size,
     tripId,
     focus,
-    picked,
     overview,
     fly,
     onTripChange,
     picking,
     routes,
     photos,
-    active,
-    expansion,
+    activeKey,
+    album,
   ]);
+
+  useEffect(() => {
+    scene.current?.update(flight.current);
+  }, [zoom]);
+
+  useEffect(() => {
+    if (expansion?.focusPhoto) scene.current?.focus(expansion.focusPhoto);
+  }, [expansion]);
 
   const recenter = useCallback(() => {
     setTour(null);
@@ -589,11 +559,12 @@ export default function AtlasMap({
   }, [active, recenter, step, expansion, closeExpansion, layers]);
 
   return (
-    <div className={'atlas-canvas' + (picking ? ' picking' : '') + (overview ? ' atlas-overview' : '')}>
+    <div className={'atlas-canvas' + (picking ? ' picking' : '') + (!showStreets ? ' atlas-overview' : '')}>
       <div
         ref={host}
         className="atlas-map calendar-basemap"
         data-overzoom={zoom > maxNativeZoom || undefined}
+        data-local={zoom >= 9 || undefined}
         aria-label="Interactive travel map"
       />
       <div className="layer-menu" ref={layerMenu}>
@@ -603,17 +574,19 @@ export default function AtlasMap({
               <Image />
               Pinned photos
             </button>
-            <button aria-pressed={routes} onClick={() => setRoutes(!routes)}>
-              <Route />
-              Routes
-            </button>
+            {route && (
+              <button aria-pressed={routes} onClick={() => setRoutes(!routes)}>
+                <Route />
+                Routes
+              </button>
+            )}
             {!route && !picking && (
               <button aria-pressed={streets} onClick={() => setStreets(!streets)}>
                 <Layers />
                 Street map
               </button>
             )}
-            {!overview && (
+            {showStreets && (
               <button
                 aria-pressed={voyager}
                 onClick={() => {

@@ -25,21 +25,27 @@
   stroke: #aa391d;
   stroke-width: 4.5px;
 }
-.atlas-map .cord-underlay,
-.atlas-map .atlas-cord {
+.long-transfer {
+  transition: opacity 180ms ease;
+}
+.atlas-map[data-local] .long-transfer {
+  opacity: 0;
+  pointer-events: none;
+}
+.atlas-map.atlas-moving .atlas-leg {
+  pointer-events: none;
+}
+.atlas-map .atlas-leg {
   vector-effect: non-scaling-stroke;
 }
-.cord-underlay {
-  filter: drop-shadow(0.5px 1px 0.6px #32120c59) drop-shadow(1px 3px 2px #35171b38);
+.leaflet-zoom-anim .leaflet-atlasRoutes-pane svg > g {
+  transition: inherit;
 }
-.atlas-cord {
-  transform: translate(-0.35px, -0.5px);
-}
-.atlas-cord:is(.active-cord, :hover) {
-  filter: brightness(1.15);
+.atlas-map .atlas-leg.schematic-leg {
+  stroke: var(--quiet);
 }
 /* Voyager keeps its light streets when the surrounding atlas is dark. */
-[data-theme='dark'] .atlas-map:not(.voyager-basemap) .atlas-leg {
+[data-theme='dark'] .atlas-map:not(.voyager-basemap) .road-leg {
   stroke: var(--accent);
 }
 .atlas-coastline {
@@ -289,10 +295,13 @@
 .travel-print.pinned-bottom {
   padding-bottom: 4%;
 }
-.print-pin:is(:hover, :focus-visible) {
+.time-pin.preview-open {
+  z-index: 3100 !important;
+}
+.print-pin:is(.over-print, :focus-visible) {
   z-index: 3000 !important;
 }
-.print-pin:is(:hover, :focus-visible) .print-face:not([inert]) .travel-print {
+.print-pin:is(.over-print, :focus-visible) .print-face:not([inert]) .travel-print {
   transform: perspective(580px) translateY(var(--lift-y, -5px)) rotateX(var(--pitch, 0deg))
     rotateY(var(--yaw, 0deg)) scale(1.12);
   box-shadow:

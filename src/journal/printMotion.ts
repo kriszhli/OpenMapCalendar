@@ -5,16 +5,18 @@ export interface Print {
   ids: string[];
   face: HTMLElement;
   image: HTMLImageElement;
-  tilt: number;
   thread?: HTMLElement;
   offset?: { x: number; y: number };
 }
 
 export type PrintFrame = Print & { x: number; y: number; width: number };
 
-function measure(prints: Print[]): PrintFrame[] {
+function measure(prints: Print[], destination = false): PrintFrame[] {
   return prints.map((print) => {
-    const { left, top, width, height } = print.face.getBoundingClientRect();
+    // Read the moving paper for the start, but the unanimated marker
+    // for the end. A reversal can happen partway through a previous move.
+    const box = destination ? print.face.parentElement! : print.face;
+    const { left, top, width, height } = box.getBoundingClientRect();
     return { ...print, x: left + width / 2, y: top + height / 2, width };
   });
 }
@@ -23,9 +25,12 @@ function measure(prints: Print[]): PrintFrame[] {
 // the difference between those screen positions and the new paper layout.
 export function movePrints(before: PrintFrame[], prints: Print[]) {
   const returning = new Set<Print>();
-  const moves = before.length ? printMoves(before, measure(prints)) : [];
+  const moves = before.length ? printMoves(before, measure(prints, true)) : [];
   const stagger = new Map<string, number>();
   for (const { from, to, kind } of moves) {
+    // An unchanged cover may still be sliding out of its parent. Leave
+    // that animation alone when a different stack changes elsewhere.
+    if (from.face === to.face && from.offset === to.offset) continue;
     const dx = from.x - to.x;
     const dy = from.y - to.y;
     const distance = Math.hypot(dx, dy);
@@ -38,16 +43,16 @@ export function movePrints(before: PrintFrame[], prints: Print[]) {
       Math.min(from.y, to.y) > window.innerHeight + margin
     )
       continue;
-    if (kind === 'move' && distance < 1 && from.width === to.width && from.tilt === to.tilt) continue;
+    if (kind === 'move' && distance < 1 && from.width === to.width) continue;
 
     const merge = kind === 'merge';
     const face = merge ? from.face : to.face;
     const order = stagger.get(from.cover) ?? 0;
     if (kind === 'split') stagger.set(from.cover, order + 1);
     const timing: KeyframeAnimationOptions = {
-      duration: (merge ? 290 : 340) + Math.min(140, distance * 0.45),
-      delay: kind === 'split' ? Math.min(order, 4) * 24 : 0,
-      easing: 'cubic-bezier(.22,.76,.22,1)',
+      duration: (kind === 'move' ? 180 : 230) + Math.min(190, distance * 0.55),
+      delay: kind === 'split' ? Math.min(order, 3) * 15 : 0,
+      easing: 'cubic-bezier(.3,.15,.25,1)',
       fill: 'backwards',
     };
     // Reuse the outgoing paper behind its destination. Only the new
@@ -56,16 +61,12 @@ export function movePrints(before: PrintFrame[], prints: Print[]) {
       face.inert = true;
       to.face.before(face);
     }
+    for (const animation of face.getAnimations()) animation.cancel();
     const travel = face.animate(
       [
         { transform: `translate(${dx}px,${dy}px) scale(${from.width / to.width})` },
         { transform: merge ? 'scale(.88)' : 'none' },
       ],
-      timing,
-    );
-    const turn = from.tilt - to.tilt;
-    const rotation = face.firstElementChild!.animate(
-      { rotate: merge ? ['0deg', -turn + 'deg'] : [turn + 'deg', '0deg'] },
       timing,
     );
     if (merge) {
@@ -76,8 +77,9 @@ export function movePrints(before: PrintFrame[], prints: Print[]) {
       };
       continue;
     }
-    const animations = [travel, rotation];
+    const animations = [travel];
     if (to.thread && to.offset) {
+      for (const animation of to.thread.getAnimations()) animation.cancel();
       // Follow the straight path of the paper, even when it crosses
       // the anchor and the thread must shrink before turning around.
       const { x, y } = to.offset;
@@ -97,18 +99,22 @@ export function movePrints(before: PrintFrame[], prints: Print[]) {
       // The cover stays on top while its children slide out underneath.
       animations.push(face.parentElement!.animate({ zIndex: [-1, -1] }, timing));
     }
-    if (!to.image.complete && (kind === 'split' || from.face.style.visibility === 'hidden')) {
+    if (kind === 'split' || from.face.style.visibility === 'hidden') {
       // A cold thumbnail should wait in the stack, never fly out blank.
-      to.image.loading = 'eager';
-      face.style.visibility = 'hidden';
-      if (to.thread) to.thread.style.visibility = 'hidden';
-      for (const animation of animations) animation.pause();
       const reveal = () => {
         if (!face.isConnected || travel.playState === 'idle') return;
         face.style.visibility = '';
         if (to.thread) to.thread.style.visibility = '';
         for (const animation of animations) animation.play();
       };
+      if (to.image.complete) {
+        reveal();
+        continue;
+      }
+      to.image.loading = 'eager';
+      face.style.visibility = 'hidden';
+      if (to.thread) to.thread.style.visibility = 'hidden';
+      for (const animation of animations) animation.pause();
       void to.image.decode().then(reveal, reveal);
     }
   }
@@ -117,10 +123,8 @@ export function movePrints(before: PrintFrame[], prints: Print[]) {
   // even a half-merged photo where it is currently visible.
   return () => {
     const frame = measure([...prints, ...returning]);
+    for (const { face } of returning) face.remove();
     returning.clear();
-    for (const { face } of frame) {
-      for (const animation of face.getAnimations({ subtree: true })) animation.cancel();
-    }
     return frame;
   };
 }

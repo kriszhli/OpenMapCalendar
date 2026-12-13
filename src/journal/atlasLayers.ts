@@ -1,10 +1,10 @@
 import L from 'leaflet';
+import { AtlasMarker } from '../map/smoothProjection';
 import { modeLabels } from '../types';
 import { connections, dayLabel, type Leg, type Photo, type Stop } from './model';
-import { addCord } from './atlasCord';
 import { routeAttribution } from '../map/roadRoutes';
 import { routeCopies, stackCover, worldIndex } from './atlasProjection';
-import { spreadPrints } from './printLayout';
+import { printTilt, retainPositions, spreadPrints, stackThreshold } from './printLayout';
 import type { Print } from './printMotion';
 import { albumLimit, printWidth, type Camera } from './atlasCamera';
 
@@ -19,7 +19,6 @@ export function addRoutes(
   layer: L.LayerGroup,
   map: L.Map,
   points: Stop[],
-  board: Map<string, Stop> | null,
   meridian: number,
   active?: string,
   expanded?: Set<string>,
@@ -30,8 +29,8 @@ export function addRoutes(
     // this group while the request is in flight.
     if (!map.hasLayer(layer)) return;
     const local = expanded?.has(leg.from.key) && expanded.has(leg.to.key);
-    const from = (board?.get(leg.from.key) ?? leg.from).place;
-    const to = (board?.get(leg.to.key) ?? leg.to).place;
+    const from = leg.from.place;
+    const to = leg.to.place;
     if (from === to) return;
     const schematic: [number, number][] = [
       [from.lat, from.lng],
@@ -39,21 +38,23 @@ export function addRoutes(
     ];
     const longLeg = !coords && map.distance(from, to) > 300_000;
     // Keep world transfers out of the way of local streets.
-    if (!board && longLeg && map.getZoom() >= 9 && !local) return;
+    const transfer = longLeg && !local;
     for (const geometry of routeCopies(coords ?? schematic, meridian)) {
       const a = geometry[0];
       const b = geometry[geometry.length - 1];
       const featured = active === leg.to.key;
-      const line = coords
-        ? L.polyline(geometry, {
-            className: 'atlas-leg road-leg' + (featured ? ' active-leg' : ''),
-            attribution: routeAttribution,
-            color: '#ce3e34',
-            weight: 3.4,
-            opacity: expanded && !local ? 0.42 : 0.9,
-            smoothFactor: 0.25,
-          }).addTo(layer)
-        : addCord(layer, map, a, b, featured);
+      const line = L.polyline(geometry, {
+        className:
+          'atlas-leg ' +
+          (coords ? 'road-leg' : 'schematic-leg') +
+          (featured ? ' active-leg' : '') +
+          (transfer ? ' long-transfer' : ''),
+        attribution: coords ? routeAttribution : undefined,
+        color: '#ce3e34',
+        weight: coords ? 3.4 : 2,
+        opacity: expanded && !local ? 0.42 : 0.9,
+        smoothFactor: 0.25,
+      }).addTo(layer);
       if (coords) line.getElement()?.setAttribute('data-road-stop', leg.to.key);
       const transport = coords ? leg.road?.profile : leg.to.event.transport;
       const mode = transport ? modeLabels[transport] : '';
@@ -61,33 +62,38 @@ export function addRoutes(
         leg.from.place.name + ' → ' + leg.to.place.name,
         leg.depart + ' – ' + leg.arrive,
         mode,
-        !coords && !board && 'Schematic connection',
+        !coords && 'Schematic connection',
       ]
         .filter(Boolean)
         .join(' · ');
       line.bindTooltip(label(description));
-      const length = map.project(a).distanceTo(map.project(b));
-      if (local && mode && length > 108) {
+      if (local && mode) {
         // Anchor the label to the path near the midpoint of the two
         // pins. Half the walking distance can fall beside the start.
         const midpoint = map.latLngToLayerPoint(a).add(map.latLngToLayerPoint(b)).divideBy(2);
         const position = line.closestLayerPoint(midpoint);
-        L.marker(position ? map.layerPointToLatLng(position) : line.getCenter(), {
+        const badge = new AtlasMarker(position ? map.layerPointToLatLng(position) : line.getCenter(), {
           interactive: false,
           keyboard: false,
           pane: 'atlasRoutes',
           icon: L.divIcon({ className: 'route-mode', html: label(mode, 'mode-label'), iconSize: [110, 24] }),
         }).addTo(layer);
+        const syncLabel = () => {
+          const length = map.project(a).distanceTo(map.project(b));
+          badge.setOpacity(length > 108 ? 1 : 0);
+        };
+        syncLabel();
+        map.on('zoomend', syncLabel);
+        badge.once('remove', () => map.off('zoomend', syncLabel));
       }
     }
   };
 
-  for (const leg of connections(points)) {
-    if (leg.to.event.routeMode === 'hidden' || L.latLng(leg.from.place).equals(leg.to.place)) continue;
-    // The overview connects visible pins. Street geometry is only
-    // needed when the user zooms into a route or enables the street map.
-    if (board) draw(leg, null);
-    else if (leg.road && !leg.road.cached) deferred.add(leg);
+  const legs = connections(points).filter(
+    ({ from, to }) => to.event.routeMode !== 'hidden' && !L.latLng(from.place).equals(to.place),
+  );
+  for (const leg of legs) {
+    if (leg.road && !leg.road.cached) deferred.add(leg);
     else draw(leg, leg.road?.cached ?? null);
   }
   if (!deferred.size) return;
@@ -117,6 +123,7 @@ export function groupStops(
   photos: boolean,
   overview: boolean,
   focus?: string,
+  previous?: Map<string, Stop>,
 ) {
   const sorted = [...points].sort((a, b) => Number(!!b.photos.length) - Number(!!a.photos.length));
   const groups: { point: L.Point; stop: Stop; members: Stop[] }[] = [];
@@ -125,14 +132,16 @@ export function groupStops(
   for (const stop of sorted) {
     const point = map.project(stop.place, zoom);
     const group = groups.find((g) => {
-      const offset = point.subtract(g.point);
+      const threshold = stackThreshold(previous && previous.get(stop.key) === previous.get(g.members[0].key));
+      const dx = Math.abs(point.x - g.point.x);
+      const dy = Math.abs(point.y - g.point.y);
       const bothPhotos = photos && stop.photos.length && g.stop.photos.length;
       const opposite = overview && g.stop.place.lat > 0 !== stop.place.lat > 0;
       if (regional && bothPhotos)
-        return Math.abs(offset.x) < Math.max(64, width * 0.68) && Math.abs(offset.y) < width * 1.08;
+        return dx < Math.max(64, width * 0.68) * threshold && dy < width * 1.08 * threshold;
       const x = bothPhotos ? width * 1.12 : overview ? 30 : 134;
       const y = bothPhotos && !opposite ? width * 1.25 + 16 : overview ? 24 : 36;
-      return Math.abs(offset.x) < x && Math.abs(offset.y) < y;
+      return dx < x * threshold && dy < y * threshold;
     });
     if (group) {
       group.members.push(stop);
@@ -149,25 +158,46 @@ export function groupStops(
 
 // Use the same collision layout as an open album, one print per visible
 // group. Off-screen stops keep their geographic positions when panning.
-export function positionStacks(map: L.Map, groups: ReturnType<typeof groupStops>) {
+export type StackPosition = { width: number; offset: L.Point };
+
+export function positionStacks(
+  map: L.Map,
+  groups: ReturnType<typeof groupStops>,
+  previous: Map<string, StackPosition>,
+  target?: Camera,
+) {
   const size = map.getSize();
   const inset = L.point(size.x < 650 ? 8 : 30, size.y < 470 ? 0 : 42);
   const area = size.subtract(inset.multiplyBy(2)).subtract([0, 60]);
+  const center = map.project(target?.center ?? map.getCenter(), target?.zoom);
+  const origin = center.subtract(size.divideBy(2)).add(inset);
   const stacks = groups
     .filter(({ stop }) => stop.photos.length)
-    .map(({ stop }) => ({ stop, pin: map.latLngToContainerPoint(stop.place).subtract(inset) }))
+    .map(({ stop }) => ({ stop, pin: map.project(stop.place, target?.zoom).subtract(origin) }))
     .filter(({ pin }) => pin.x >= 0 && pin.x <= area.x && pin.y >= 0 && pin.y <= area.y);
   const anchors = stacks.map(({ pin }) => pin);
   const layout = spreadPrints(anchors, area.x, area.y, printWidth(map), [], 60);
-  return new Map(
-    stacks.map(({ stop, pin }, i) => {
-      const { x, y } = layout.centers[i];
-      return [stop.key, { width: layout.width, offset: L.point(x, y).subtract(pin) }];
-    }),
-  );
+  const prior = stacks.map(({ stop, pin }) => {
+    const offset = previous.get(stop.key)?.offset;
+    // An explicit fit should bring the whole print into view. During a
+    // gesture let it travel through the edge, just like its pin.
+    if (offset && target) {
+      const { x, y } = pin.add(offset);
+      if (Math.min(x, area.x - x) < layout.width / 2 || Math.min(y, area.y - y) < layout.width * 0.56) return;
+    }
+    return offset;
+  });
+  const centers = retainPositions(anchors, prior, layout);
+  const positions = new Map(previous);
+  stacks.forEach(({ stop, pin }, i) => {
+    const { x, y } = centers[i];
+    const offset = L.point(x, y).subtract(pin);
+    const last = previous.get(stop.key);
+    if (last && last.offset.distanceTo(offset) < 1 && last.width === layout.width) return;
+    positions.set(stop.key, { width: layout.width, offset });
+  });
+  return positions;
 }
-
-const angles = [-7, 5, 6, -5, -6, 5, 4];
 
 interface PrintOptions {
   index: number;
@@ -186,11 +216,9 @@ export function addPrint(
   layer: L.LayerGroup,
   stop: Stop,
   { index, ids, width, below, board, featured, lift, offset, photo, zoomIn }: PrintOptions,
-  open: (origin: HTMLElement) => void,
-): Print {
+  open: (origin: HTMLElement, zoom: boolean) => void,
+) {
   const cover = photo ?? stop.photos[0];
-  const count = ids.length;
-  const tilt = angles[index % angles.length];
   // Leaflet positions the marker, the face travels between stacks, and
   // the inner paper remains free to tilt on hover.
   const face = document.createElement('div');
@@ -199,14 +227,13 @@ export function addPrint(
   print.className = 'travel-print';
   face.append(print);
   print.style.setProperty('--order', String(Math.min(8, index)));
-  print.style.setProperty('--tilt', tilt + 'deg');
+  print.style.setProperty('--tilt', printTilt(cover.id) + 'deg');
   const image = document.createElement('img');
   if (index >= 12 && !featured) image.loading = 'lazy';
   image.src = cover.thumb;
   image.alt = '';
   image.draggable = false;
   print.append(image, label(stop.place.name, 'print-caption'));
-  if (count > 1) print.append(label('+' + (count - 1), 'print-count'));
   const height = Math.round(width * 1.12);
   // One real stop, one pin. Rotate and lift the print around the point
   // where that pin pierces the paper, even during hover or playback.
@@ -216,7 +243,7 @@ export function addPrint(
     if (!below) print.classList.add('pinned-bottom');
     print.style.transformOrigin = 'center ' + anchor + 'px';
   }
-  const marker = L.marker(stop.place, {
+  const marker = new AtlasMarker(stop.place, {
     icon: L.divIcon({
       className: 'print-pin',
       html: face,
@@ -224,21 +251,17 @@ export function addPrint(
       iconAnchor: offset ? [width / 2 - offset.x, height / 2 - offset.y] : [width / 2, anchor],
     }),
     keyboard: true,
-    riseOnHover: true,
     autoPanOnFocus: false,
     zIndexOffset: 300,
   }).addTo(layer);
   const element = marker.getElement()!;
   element.dataset.stopKey = stop.key;
-  if (count > 1) element.classList.add('stacked');
-  let thread;
+  let thread: HTMLElement | undefined;
   if (offset) {
     if (photo) element.classList.add('individual');
     thread = label('', 'print-thread');
-    thread.style.width = Math.hypot(offset.x, offset.y) + 'px';
-    thread.style.transform = 'rotate(' + Math.atan2(offset.y, offset.x) + 'rad)';
     // Threads belong beneath every print, including those at neighboring stops.
-    L.marker(stop.place, {
+    new AtlasMarker(stop.place, {
       interactive: false,
       keyboard: false,
       pane: 'shadowPane',
@@ -257,26 +280,56 @@ export function addPrint(
   }
   if (window.matchMedia('(hover: hover) and (prefers-reduced-motion: no-preference)').matches) {
     element.addEventListener('pointermove', (e) => {
+      if (!e.movementX && !e.movementY) return;
+      if (e.buttons || e.pointerType === 'touch' || element.closest('.atlas-moving')) return;
+      element.classList.add('over-print');
       const bounds = element.getBoundingClientRect();
-      print.style.setProperty('--pitch', (0.5 - (e.clientY - bounds.top) / height) * 9 + 'deg');
-      print.style.setProperty('--yaw', ((e.clientX - bounds.left) / width - 0.5) * 9 + 'deg');
+      print.style.setProperty('--pitch', (0.5 - (e.clientY - bounds.top) / bounds.height) * 6 + 'deg');
+      print.style.setProperty('--yaw', ((e.clientX - bounds.left) / bounds.width - 0.5) * 6 + 'deg');
     });
+    element.addEventListener('pointerleave', () => element.classList.remove('over-print'));
   }
-  element.setAttribute(
-    'aria-label',
-    zoomIn
-      ? 'Zoom to ' + stop.place.name + ', ' + count + (count === 1 ? ' photo' : ' photos')
-      : 'Open photo of ' + stop.place.name + ', ' + dayLabel(stop.trip, stop.event.dayIndex),
-  );
-  marker.on('click', () => open(element));
+  const paper: Print = { cover: cover.id, ids: [], face, image, thread };
+  const badge = label('', 'print-count');
+  const update = (members: string[], stack?: StackPosition) => {
+    const previousCount = paper.ids.length;
+    paper.ids = members;
+    const count = members.length;
+    if (previousCount !== count) {
+      element.classList.toggle('stacked', count > 1);
+      if (count > 1) {
+        badge.textContent = '+' + (count - 1);
+        if (!badge.parentElement) print.append(badge);
+      } else badge.remove();
+      element.setAttribute(
+        'aria-label',
+        zoomIn || count > 1
+          ? 'Zoom to ' + stop.place.name + ', ' + count + (count === 1 ? ' photo' : ' photos')
+          : 'Open photo of ' + stop.place.name + ', ' + dayLabel(stop.trip, stop.event.dayIndex),
+      );
+    }
+    if (!stack || !thread || paper.offset === stack.offset) return;
+    const { x, y } = stack.offset;
+    const height = Math.round(stack.width * 1.12);
+    element.style.width = stack.width + 'px';
+    element.style.height = height + 'px';
+    element.style.marginLeft = x - stack.width / 2 + 'px';
+    element.style.marginTop = y - height / 2 + 'px';
+    thread.style.width = Math.hypot(x, y) + 'px';
+    thread.style.transform = 'rotate(' + Math.atan2(y, x) + 'rad)';
+    paper.offset = stack.offset;
+  };
+  update(ids, offset && { offset, width });
+  const activate = () => open(element, !!zoomIn || paper.ids.length > 1);
+  marker.on('click', activate);
   element.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       e.stopPropagation();
-      open(element);
+      activate();
     }
   });
-  return { cover: cover.id, ids, face, image, tilt, thread, offset };
+  return { paper, update };
 }
 
 // Keep the true stop positions on the route. Only the paper prints fan out.
@@ -314,6 +367,6 @@ export function addExpandedPrints(
     const offset = L.point(center.x, center.y).subtract(anchors[index]);
     return addPrint(layer, stop, { index, ids: [photo.id], width: layout.width, offset, photo }, (el) =>
       open(stop, photo, el),
-    );
+    ).paper;
   });
 }
