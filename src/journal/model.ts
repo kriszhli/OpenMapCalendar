@@ -85,7 +85,7 @@ export function dateLabel(iso: string, options: Intl.DateTimeFormatOptions) {
   return new Date(iso + 'T12:00:00').toLocaleDateString('en-US', options);
 }
 export function dayLabel(
-  trip: Trip,
+  trip: Pick<Trip, 'startDate'>,
   index: number,
   format: Intl.DateTimeFormatOptions = {
     weekday: 'short',
