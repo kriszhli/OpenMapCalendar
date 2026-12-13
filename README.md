@@ -1,8 +1,8 @@
 # Open Map Calendar
 
-A local-first trip calendar with a photo atlas and an editable timeline. Follow your route from stop to stop, pin photos to each place and revisit your trips on the map. Ask an agent to plan a trip, adjust its route or attach photos. The agent and browser work on the same journal.
+Plan an itinerary, pin photos to its stops and revisit the route in History. The map, schedule and timeline share one local journal. An agent can add events, adjust a route or attach photos to the same itinerary you see in the browser.
 
-![The travel atlas with six pinned prints and routes from San Francisco to Sydney](docs/screenshots/atlas.jpg)
+![The travel atlas with six pinned prints from San Francisco to Sydney](docs/screenshots/atlas.jpg)
 
 ## Run locally
 
@@ -15,30 +15,33 @@ npm run dev
 
 Open the app at [localhost:5173](http://localhost:5173). Vite proxies calendar requests to the Express API on port 3000. For a single server, run `npm run host` and open [localhost:3000](http://localhost:3000). Shell agents only need the API, started with `npm start`. The app and API bind to loopback by default. Set `HOST=0.0.0.0` to share the journal on a trusted LAN. Devices with access can read and edit its contents.
 
-In Calendar Manager, create or select a calendar. Choose its start date, hours and Day, Row or Grid view. Drag to create a block, resize it to adjust the time, and add notes or map locations. Routes follow the selected travel mode by default. The route button on an event cycles through road routing, hidden and schematic connections. An open timeline checks for changes once per second. [Watch the timeline demo](docs/screenshots/DEMO.gif).
+## Plans and History
+
+**All plans** lists upcoming and ongoing itineraries in start-date order. At local midnight after the last scheduled day, an itinerary moves to **History**, where the most recent entries come first. Its dates, photos, notes and routes stay together. Changing its date range updates the list it belongs to.
+
+- Search either list by name or place. Select an entry to shrink the list into a strip of covers, open its **Schedule** and zoom to the route. Select another cover to switch schedules. On a phone the strip and schedule sit beneath the map.
+- **Schedule** shows the stops in time order. Select a place to focus its pin, read the note and see the photos. Each connection shows the scheduled gap between stops. **Directions** opens Google Maps for navigation or transit options.
+- **Timeline** shows the same events by **Day**, **Row** or **Grid**. For a saved plan, use the settings button to change the dates and hours. Drag to create an event, resize it to adjust its time or open it to edit its locations and notes. The open timeline checks for changes once per second.
+- Choose **New plan** and set the start date and optional end date. Use **Add stop** to set a time, place and travel mode. Find a place by name, pick it on the map or enter coordinates. An itinerary can also contain events without map pins.
 
 ## Explore the travel atlas
 
-The atlas opens on a world map of your trips. Red cords connect the visible pushpins in itinerary order. Zoom in to follow roads and paths. A fresh install shows three read-only sample journeys until you create your first trip.
+The world overview shows pins and photos. Zoom in to follow roads and paths. On a fresh install, three read-only examples appear in **History** because their dates are in 2025. After creating a plan, choose **Explore sample schedules** from either list to browse the examples separately.
 
-Try the [Bay Area loop](http://localhost:5173/?sample=bay-area) or choose **All trips → Explore the Bay Area sample** in an existing library. Follow 18 stops and 22 photos over four days. Zoom in on Pier 7 to separate the waterfront stops and see the first and last visits at the same pin. Zoom out to merge the prints again. The [sample photos and paths](docs/bay-area.md) are bundled separately from your journal.
+Try the [Bay Area schedule](http://localhost:5173/?sample=bay-area) and its [four-day timeline](http://localhost:5173/?sample=bay-area&view=timeline). Both use the same 18 stops and 22 photos. Zoom in on Pier 7 to separate the waterfront stops and see the first and last visits at the same pin. Zoom out to merge the prints again. The [sample photos and paths](docs/bay-area.md) are bundled separately from your journal.
 
-- Click a trip cover or zoom in near a stop or road to open its itinerary. Where trips share a stack, the cover belongs to the trip with the most photos there. **All trips** still lets you pick any itinerary by name.
-- Inside a trip, select a stack to spread its photos around their stops. Choose **Back to map** or press **Escape** to restore the previous view.
-- Select an individual print up close to see the original and its journal note. Swipes, arrows and the viewer buttons cycle through that trip alone, even from the combined photo wall. **View stop** takes you to that entry in the itinerary.
-- Scroll or pinch to zoom around the pointer. A quick flick keeps gliding until it slows down. Press the map or reverse direction to stop the glide. The atlas and calendar day map both respect your system’s reduced motion setting.
-- Pull back beyond the full route to close the itinerary and snap to the global view. The return threshold adapts to the trip and screen size. Choose **Fit all visible stops** to frame the current route without leaving it.
-- Hover or focus a red dot to preview the place and time. On a touch screen, tap the dot and choose **Open itinerary**. **Layers** lets you hide photos or routes independently.
-- Choose **All trips** to search your library by trip or place. **Play journey** moves between the visible stops in itinerary order. Pause to explore, or choose **End journey** to fit the route back on screen.
-- Switch to **Photo wall** to see individual prints from the selected trip or the whole library, including every photograph in each stack.
+- Click a cover or zoom in near a stop or road to open the schedule. Where several itineraries share a stack, its cover belongs to the one with the most photos there.
+- Select a stack to spread its photos around their stops. Choose **Back to map** or press **Escape** to restore the previous view.
+- Select an individual print up close to see the original and its journal note. Swipes, arrows and the viewer buttons stay within that itinerary, even from the combined **Photo wall**. **View stop** takes you to the entry in the schedule.
+- Scroll or pinch to zoom around the pointer. Press the map or reverse direction to stop the glide. The atlas respects the system’s reduced motion setting.
+- Pull back beyond the full route to close the schedule and snap to the global view. A worldwide itinerary opens on its first local stretch. Choose **Fit all visible stops** to see the full extent.
+- Hover or focus a red dot to preview the place and time. On a touch screen, tap the dot and choose **View schedule**. **Play journey** moves between the visible stops in order.
 
-Use **New trip**, then **Add stop** to set its time, place and travel mode. Find a place by name, pick it on the map, or enter coordinates. **Calendar** opens the timeline editor for resizing events, adding a destination or changing the travel mode. The itinerary shows the departure and arrival times implied by the schedule. **Directions** opens the leg in Google Maps for navigation or transit options.
-
-Enter a journal note when you add a stop, or edit the event description on the timeline. Select the stop and choose **Add photos**. JPEG, PNG and WebP files up to 16 MB and 64 megapixels each are supported. Each endpoint has its own photos. The atlas uses small WebP thumbnails and opens the original on demand. Deleting a trip or event removes its attached photographs.
+Enter a journal note when you add a stop, or edit the event description on the timeline. Select the stop and choose **Add photos**. JPEG, PNG and WebP files up to 16 MB and 64 megapixels each are supported. Each endpoint has its own photos. The atlas uses small WebP thumbnails and opens the original on demand. Deleting an itinerary or event removes its attached photographs.
 
 ### Roads and paths
 
-Solid lines follow roads or paths for walking, cycling and driving. An unspecified mode uses driving for routing. The app calculates a suggested route between each pair of stops. It does not track your GPS history. For public transit, simple connections and legs with no available route, the atlas keeps a red cord and the calendar uses a dashed line. Long transfers drop out at street level. Choose **Layers → Routes** to hide routes, or switch between light and dark themes in the same menu.
+Solid lines follow roads or paths for walking, cycling and driving. An unspecified mode uses driving for routing. The app calculates a suggested route between each pair of stops. It does not track your GPS history. A thin grey line marks public transit, schematic connections and legs with no available route. The route button on an event switches between road routing, hidden and schematic connections. Long transfers drop out at street level. Choose **Layers → Routes** to hide routes, or switch between light and dark themes in the same menu.
 
 ![The dark atlas showing the drive from Cinque Terre to Lake Como](docs/screenshots/atlas-road.jpg)
 
@@ -48,15 +51,15 @@ For a new route, the server sends the transport profile and the two coordinates 
 
 The server keeps trips, events, route geometry, photos and thumbnails in SQLite at `calendars/journal.sqlite`. On first startup it imports previous calendar JSON files in one transaction. It retains the source files and records that migration completed, including when a trip is later deleted. Set `CALENDARS_DIR` to run an independent library.
 
-Open **All trips** and choose **Back up journal** to download a consistent SQLite snapshot, including originals. To open a backup separately, place it in an empty directory as `journal.sqlite` and run the server with `CALENDARS_DIR` pointing there.
+Open **All plans** or **History** and choose **Back up journal** to download a consistent SQLite snapshot, including originals. To open a backup separately, place it in an empty directory as `journal.sqlite` and run the server with `CALENDARS_DIR` pointing there.
 
-The world overview uses a bundled Natural Earth map and works offline. Zoom in or choose **Layers → Street map** for the detailed CARTO layers shared with the calendar. The layer menu also lets you switch to Voyager. Its tiles remain light in either theme. The atlas zooms to level 24. Above level 18 it enlarges the existing tiles as routes and pins spread farther apart. Detailed tiles, place search and external directions require an internet connection.
+The world overview uses a bundled Natural Earth map and works offline. Zoom in or choose **Layers → Street map** for the detailed CARTO layers. The layer menu also lets you switch to Voyager. Its tiles remain light in either theme. The atlas zooms to level 24. Above level 18 it enlarges the existing tiles as routes and pins spread farther apart. Detailed tiles, place search and external directions require an internet connection.
 
 Sample photography from Unsplash includes [San Francisco](https://images.unsplash.com/photo-1449034446853-66c86144b0ad), [Fort Point by Mick Haupt](https://unsplash.com/photos/2Or2s-0OcPE), [Machu Picchu by Lucas Klein](https://unsplash.com/photos/sBG606yt0oQ), [Lisbon by Aayush Gupta](https://unsplash.com/photos/ljhCEaHYWJ8), [Cape Town by Ashley Jurius](https://unsplash.com/photos/53tN_APs-50), [Kyoto](https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e), [Sydney by Nick Jones](https://unsplash.com/photos/mFgjYyCCZD4), [Liguria](https://images.unsplash.com/photo-1516483638261-f4dbaf036963) and [Lake Como by David Vives](https://unsplash.com/photos/Zn2TPX_QupA). Print captions use [Caveat](public/fonts/caveat-OFL.txt).
 
 ## CARTO account
 
-The Node server reads `CARTO_API_KEY` from its environment or the gitignored `.env.carto.local` in the checkout root. Use a server-side variable and restart the API after changing it. Both map views request same-origin resources. The layer picker offers the original CARTO map and Voyager.
+The Node server reads `CARTO_API_KEY` from its environment or the gitignored `.env.carto.local` in the checkout root. Use a server-side variable and restart the API after changing it. The map requests same-origin resources. The layer picker offers the original CARTO map and Voyager.
 
 - Voyager raster tiles: `/api/maps/carto/tiles/voyager/{z}/{x}/{y}.png`
 - Voyager vector style: `/api/maps/carto/voyager/style.json`. Its tile, glyph, and sprite URLs also use the local proxy.
@@ -86,7 +89,7 @@ The bridge connects to `http://127.0.0.1:3000`. Set `OPENMAPCALENDAR_URL` in the
 - “Move the museum visit to 2–4 PM on the same day, keep the notes and photos, and set travel to walking.”
 - “Find the sunset shot in my photo inbox, attach it to the arrival pin for the ferry and show me the saved photo.”
 
-The [tool and HTTP reference](AGENTS.md) covers trips, timeline settings, event search, notes, map pins, travel modes and photos. For a new place the agent needs verified coordinates. Event and photo saves return an `appPath` that opens the pin, timeline or photo in the web app. Trip links also accept `&view=photos` or `&view=calendar`.
+A saved itinerary has one ID across Plans and History. The MCP tools and HTTP API call it a calendar. The [tool and HTTP reference](AGENTS.md) covers itineraries, timeline settings, event search, notes, map pins, travel modes and photos. For a new place the agent needs verified coordinates. Event and photo saves return an `appPath` that opens the pin, timeline or photo in the web app. Links use `?plan=<id>` and accept `&view=photos` or `&view=timeline`. Existing `?trip=<id>` and `&view=calendar` links still work.
 
 ### Choose photos for MCP
 
