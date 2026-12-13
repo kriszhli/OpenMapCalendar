@@ -181,6 +181,14 @@ export function createAtlasScene(map: L.Map, scene: Scene, before: PrintFrame[])
 
   return {
     update,
+    highlight(eventId: string | null) {
+      for (const { group, marker } of mounted.values()) {
+        marker.classList.toggle(
+          'schedule-hover',
+          group.members.some((s) => s.event.id === eventId),
+        );
+      }
+    },
     focus(id: string) {
       const owner =
         individual.find((p) => p.ids.includes(id)) ??

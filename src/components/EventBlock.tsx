@@ -52,7 +52,6 @@ const EventBlock: React.FC<EventBlockProps> = ({
     const destSearchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const blockRef = useRef<HTMLDivElement>(null);
     const popoutRef = useRef<HTMLDivElement>(null);
-    const [popoutTopPx, setPopoutTopPx] = useState(0);
 
     const topPx = minutesToPx(block.startMinutes, startHour, endHour, containerHeight);
     const bottomPx = minutesToPx(block.endMinutes, startHour, endHour, containerHeight);
@@ -71,19 +70,16 @@ const EventBlock: React.FC<EventBlockProps> = ({
         ? Math.max(0, topPx - PALETTE_ESTIMATED_HEIGHT - PALETTE_GAP)
         : bottomPx;
 
+    // Keep the editor inside this day column, clear of the event and its palette.
+    const popoutPosition = bottomPx + 280 <= containerHeight
+        ? { top: bottomPx + PALETTE_ESTIMATED_HEIGHT + 2 * PALETTE_GAP }
+        : { bottom: containerHeight - (shouldPlacePaletteAbove ? paletteTopPx : topPx) + PALETTE_GAP };
+
     useEffect(() => {
-        if (!isCompact || !showEditPopout) return;
-        const popoutEl = popoutRef.current;
-        if (!popoutEl) return;
-
-        const popoutHeight = popoutEl.offsetHeight;
-        const wouldOverflowBottom = topPx + popoutHeight > containerHeight;
-        const nextTop = wouldOverflowBottom
-            ? Math.max(0, Math.min(bottomPx - popoutHeight, containerHeight - popoutHeight))
-            : topPx;
-
-        setPopoutTopPx(nextTop);
-    }, [isCompact, showEditPopout, topPx, bottomPx, containerHeight]);
+        if (!showEditPopout) return;
+        popoutTitleRef.current?.focus({ preventScroll: true });
+        popoutRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }, [showEditPopout]);
 
     // Show palette when editing or when no color chosen yet
     const isEditing = titleFocused || bodyFocused || locationFocused || destFocused || colorPickerOpen || showEditPopout;
@@ -166,26 +162,11 @@ const EventBlock: React.FC<EventBlockProps> = ({
         ? `${block.color}28`
         : 'rgba(255,255,255,0.04)';
 
-    const handleTitleZoneClick = useCallback(() => {
-        if (isCompact) {
-            setPopoutTopPx(topPx);
-            setShowEditPopout(true);
-            setTimeout(() => popoutTitleRef.current?.focus(), 100);
-        } else {
-            titleRef.current?.focus();
-        }
-    }, [isCompact, topPx]);
+    const handleTitleZoneClick = useCallback(() => titleRef.current?.focus(), []);
 
     const handleBodyZoneClick = useCallback(() => {
         descRef.current?.focus();
     }, []);
-
-    // Open popout on click for compact blocks
-    const handleCompactClick = useCallback(() => {
-        setPopoutTopPx(topPx);
-        setShowEditPopout(true);
-        setTimeout(() => popoutTitleRef.current?.focus(), 100);
-    }, [topPx]);
 
     const handleResizeStart = useCallback((edge: 'start' | 'end') => (e: React.PointerEvent<HTMLButtonElement>) => {
         e.preventDefault();
@@ -469,15 +450,10 @@ const EventBlock: React.FC<EventBlockProps> = ({
         <motion.div
             ref={popoutRef}
             className="event-popout"
-            style={{
-                top: popoutTopPx,
-                background: block.color
-                    ? `radial-gradient(ellipse at 20% 10%, ${bgColor}44, ${bgSubtle})`
-                    : 'var(--card)',
-            }}
-            initial={{ opacity: 0, x: -8, scale: 0.97 }}
-            animate={{ opacity: 1, x: 0, scale: 1 }}
-            exit={{ opacity: 0, x: -8, scale: 0.97 }}
+            style={popoutPosition}
+            initial={{ opacity: 0, scale: 0.97 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.97 }}
             transition={{ type: 'spring', stiffness: 400, damping: 28 }}
             onPointerDown={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
@@ -520,6 +496,7 @@ const EventBlock: React.FC<EventBlockProps> = ({
         <>
             <div
                 ref={blockRef}
+                data-event-id={block.id}
                 className={blockClasses}
                 style={{
                     top: topPx,
@@ -532,7 +509,7 @@ const EventBlock: React.FC<EventBlockProps> = ({
                 onMouseDown={(e) => e.stopPropagation()}
                 onMouseEnter={() => onHoverEvent(block.id)}
                 onMouseLeave={() => onHoverEvent(null)}
-                onClick={isCompact ? handleCompactClick : undefined}
+                onClick={isCompact ? () => setShowEditPopout(true) : undefined}
             >
                 <button
                     className="event-resize-handle top"

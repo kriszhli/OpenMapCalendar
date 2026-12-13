@@ -50,7 +50,7 @@ export function stopPreview(map: L.Map, onSelect: (stop: Stop) => void) {
 
   function bind(marker: L.Marker, stop: Stop, overview: boolean) {
     const pin = marker.getElement()!;
-    pin.setAttribute('aria-label', stop.place.name + ', ' + stop.time + '. Open itinerary');
+    pin.setAttribute('aria-label', stop.place.name + ', ' + stop.time + '. View schedule');
     const show = () => {
       cancelClose();
       if (active === pin) return;
@@ -89,7 +89,7 @@ export function stopPreview(map: L.Map, onSelect: (stop: Stop) => void) {
       pin.setAttribute('aria-describedby', time.id);
       const open = document.createElement('button');
       open.type = 'button';
-      open.textContent = 'Open itinerary →';
+      open.textContent = 'View schedule →';
       open.onclick = () => onSelect(stop);
       card.append(name, time, open);
       card.hidden = false;

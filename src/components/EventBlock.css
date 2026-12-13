@@ -384,19 +384,16 @@
 /* ─── Popout edit panel ─── */
 .event-popout {
     position: absolute;
-    left: calc(100% + 8px);
-    width: 280px;
+    left: 0;
+    right: 6px;
     min-height: 160px;
     border-radius: var(--radius-lg);
     z-index: calc(var(--z-block) + 10);
     display: flex;
     flex-direction: column;
     border: 1px solid var(--glow-accent);
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5), 0 0 1px var(--glow-accent);
-    backdrop-filter: blur(16px);
-    overflow: visible;
-    background: var(--card);
-    /* Ensure popout has bg */
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
+    background: var(--surface);
 }
 
 .event-popout .event-block-title-zone {

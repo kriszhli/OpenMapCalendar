@@ -49,6 +49,7 @@ interface Props {
   onSelect: (stop: Stop) => void;
   onPhoto: (stop: Stop, photo: Photo, origin: HTMLElement) => void;
   dialogOpen: boolean;
+  hoveredEventId: string | null;
   onPick?: (place: Pick<LocationData, 'lat' | 'lng'>) => void;
   picked?: Pick<LocationData, 'lat' | 'lng'> | null;
 }
@@ -75,6 +76,7 @@ export default function AtlasMap({
   onPick,
   picked,
   dialogOpen,
+  hoveredEventId,
 }: Props) {
   const { theme, toggleTheme } = useCalendarTheme();
   const host = useRef<HTMLDivElement>(null);
@@ -492,6 +494,10 @@ export default function AtlasMap({
   useEffect(() => {
     if (expansion?.focusPhoto) scene.current?.focus(expansion.focusPhoto);
   }, [expansion]);
+
+  useEffect(() => {
+    scene.current?.highlight(hoveredEventId);
+  }, [hoveredEventId, points, zoom, overview, photos, album]);
 
   const recenter = useCallback(() => {
     setTour(null);

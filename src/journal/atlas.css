@@ -167,7 +167,8 @@
   transition: transform 240ms ease;
 }
 .preview-open .atlas-dot,
-.atlas-dot.current {
+.atlas-dot.current,
+.atlas-dot.schedule-hover {
   transform: scale(1.25);
   outline: 6px solid rgb(217 57 47 / 0.16);
 }
@@ -187,7 +188,8 @@
 .atlas-stop-marker b {
   color: var(--accent);
 }
-.atlas-stop-marker.current {
+.atlas-stop-marker.current,
+.atlas-stop-marker.schedule-hover {
   outline: 2px solid var(--accent);
 }
 .atlas-stop-marker span {
@@ -530,7 +532,7 @@
   text-align: center;
   font-size: 13px;
 }
-@media (max-width: 840px) {
+@container (max-width: 660px) {
   .layers-toggle span {
     display: none;
   }
@@ -597,7 +599,7 @@
     left: 88%;
   }
 }
-@media (max-width: 395px) {
+@container (max-width: 395px) {
   .journal .journey:not(.tour-open),
   .map-pick-hint {
     left: 43%;

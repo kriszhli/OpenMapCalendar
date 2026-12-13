@@ -11,7 +11,7 @@
 
 .journal {
   --inset: clamp(24px, 3vw, 52px);
-  --nav: 84px;
+  --nav: 72px;
   position: relative;
   --ink: #1e1e1e;
   --accent: #c4372d;
@@ -41,16 +41,11 @@
   --accent: #ff8179;
   color-scheme: dark;
 }
-.journal button,
-.journal input,
-.journal textarea,
-.journal select,
-.journal dialog {
+:where(.journal) :where(button, input, textarea, select, dialog) {
   font: inherit;
   color: inherit;
 }
-.journal :focus-visible,
-.return-atlas:focus-visible {
+.journal :focus-visible {
   outline: 3px solid #397b98;
   outline-offset: 3px;
 }
@@ -88,8 +83,7 @@
   white-space: nowrap;
 }
 .journal button svg,
-.upload-btn svg,
-.return-atlas svg {
+.upload-btn svg {
   height: 18px;
   width: 18px;
   stroke-width: 1.75;
@@ -102,8 +96,7 @@
   stroke-width: 1.5;
 }
 .journal-nav nav,
-.form-buttons,
-.trip-actions {
+.form-buttons {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -113,10 +106,7 @@
 }
 .journal-nav nav button,
 .journal .primary,
-.trip-actions button,
-.back-link,
-.upload-btn,
-.return-atlas {
+.upload-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -132,20 +122,14 @@
 }
 .journal-nav nav button:hover,
 .journal-nav nav button[aria-expanded='true'],
-.journal-nav nav .new-trip {
+.journal-nav nav .new-plan {
   color: var(--ink);
 }
-.journal-nav .new-trip svg {
-  transition: transform 240ms var(--ease-out);
-}
-.journal-nav .new-trip:hover svg {
-  transform: rotate(90deg);
-}
-.journal-nav nav .trip-switch svg {
+.journal-nav nav .plan-switch svg {
   width: 14px;
 }
 @media (min-width: 721px) {
-  .journal-nav nav button:not(.trip-switch, .new-trip) svg {
+  .journal-nav nav button:not(.plan-switch, .new-plan) svg {
     display: none;
   }
 }
@@ -175,32 +159,73 @@
   flex-direction: column;
   width: 100%;
 }
+/* The library and its compact cover strip occupy the same first track.
+   At 1440px the split is 72px + 360px + 1008px of map. */
 .atlas-workspace {
+  --rail: 72px;
+  --panel: clamp(312px, 25vw, 380px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   flex: 1;
   min-height: 0;
-  display: grid;
-  grid-template-columns: clamp(288px, 23vw, 356px) minmax(0, 1fr);
 }
-.trip-list {
+.atlas-workspace.list-open {
+  grid-template-columns: calc(var(--panel) + 24px) minmax(0, 1fr);
+}
+.atlas-workspace.detail-open {
+  grid-template-columns: var(--rail) var(--panel) minmax(0, 1fr);
+}
+.atlas-workspace:has(.timeline:not([data-mode='day'])) {
+  --panel: clamp(340px, 44vw, 760px);
+}
+.plan-library,
+.schedule-panel {
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  position: relative;
-  padding: 28px 24px 24px;
-  background: var(--paper);
-  animation: journal-arrive 0.38s var(--ease-out);
-
+  min-width: 0;
   min-height: 0;
-  overflow: auto;
+  background: var(--paper);
+  padding: 20px 24px 0;
 }
-.journal .close-list {
+.plan-library {
+  padding-inline: var(--inset) 24px;
+  gap: 20px;
+  padding-bottom: 16px;
+}
+.schedule-panel {
+  position: relative;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .schedule-panel {
+    animation: show-schedule 250ms var(--ease-out);
+  }
+}
+@keyframes show-schedule {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+.journal-heading {
+  position: relative;
+  flex-shrink: 0;
+}
+.journal .close-list,
+.heading-tools {
   position: absolute;
-  top: 20px;
-  right: 16px;
+  top: -4px;
+  right: -8px;
+  display: flex;
+  color: var(--quiet);
+}
+.journal .icon-btn:hover {
+  color: var(--ink);
+  background: var(--hover);
+  border-radius: 6px;
 }
 .journal-heading h2 {
-  padding-right: 26px;
-  font: 600 28px/1.15 var(--sans);
+  font: 600 26px/1.15 var(--sans);
   letter-spacing: -0.04em;
   overflow-wrap: anywhere;
 }
@@ -209,9 +234,10 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-top: 8px;
+  margin-top: 4px;
   color: var(--quiet);
   font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 .journal-heading p i {
   width: 2px;
@@ -219,75 +245,94 @@
   background: currentColor;
   border-radius: 50%;
 }
-.list-title {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-.list-title h2,
-.trip-index h2 {
+.journal .period-link {
+  display: block;
+  color: var(--quiet);
   font-size: 13px;
-  font-weight: 600;
+  margin-bottom: 12px;
+  line-height: 24px;
 }
-.trip-index h2 {
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--line);
+.journal .period-link:hover {
+  color: var(--ink);
 }
 .sample-label {
-  font-size: 12px;
+  font-size: 13px;
+  padding: 0 4px 8px;
   color: var(--quiet);
 }
 .wall-empty h2 {
   font: 500 24px/1.2 var(--sans);
   letter-spacing: -0.04em;
 }
-.trip-search {
+.plan-search {
   display: flex;
   align-items: center;
   gap: 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 8px 12px;
   color: var(--quiet);
-  background: var(--surface);
+  background: var(--hover);
 }
-.trip-search svg {
+.plan-search svg {
   width: 16px;
   flex-shrink: 0;
 }
-.trip-search input {
+.plan-search input {
   min-width: 0;
   width: 100%;
+  color: var(--ink);
   font-size: 14px;
+  line-height: 24px;
 }
-.trip-entry {
+.plan-entries {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  margin: -4px;
+}
+.journal .plan-entry {
   display: flex;
-  text-align: left;
   width: 100%;
-  gap: 12px;
-  padding: 16px 0;
-  border-bottom: 1px solid var(--line);
   align-items: center;
+  text-align: left;
+  gap: 12px;
+  border-radius: 8px;
+  padding: 12px 4px;
+  transition: background-color 160ms;
 }
-.trip-entry img {
+.plan-cover {
+  flex: none;
   object-fit: cover;
   width: 48px;
   height: 48px;
-  border-radius: 5px;
+  border-radius: 6px;
 }
-.trip-entry > span {
+time.plan-cover {
+  background: var(--hover);
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  font-weight: 500;
+  font-size: 18px;
+  line-height: 22px;
+}
+time.plan-cover span {
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--quiet);
+}
+.plan-entry > span {
   display: grid;
   gap: 4px;
   flex: 1;
   min-width: 0;
 }
-.trip-entry small {
+.plan-entry small {
   font-size: 13px;
   color: var(--quiet);
 }
-.trip-entry strong {
-  font: 500 18px/1.25 var(--sans);
+.plan-entry strong {
+  font: 500 17px/1.25 var(--sans);
   letter-spacing: -0.025em;
   overflow-wrap: anywhere;
 }
@@ -295,8 +340,117 @@
   flex-shrink: 0;
   color: var(--quiet);
 }
-.journal .trip-entry:hover,
-.journal .trip-entry:focus-visible {
+.plan-entry:hover,
+.plan-entry:focus-visible {
+  background: var(--hover);
+}
+.plan-entry:is(:hover, :focus-visible) time {
+  background: var(--surface);
+}
+.library-empty {
+  padding-block: 16px;
+  color: var(--quiet);
+  font-size: 14px;
+}
+.library-empty button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  min-height: 40px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.sample-covers {
+  display: flex;
+  margin-right: 4px;
+}
+.sample-covers .plan-cover {
+  width: 36px;
+  height: 36px;
+  border: 2px solid var(--paper);
+}
+.sample-covers .plan-cover + .plan-cover {
+  margin-left: -12px;
+}
+.plan-library.compact {
+  padding: 12px 0;
+  align-items: center;
+  border-right: 1px solid var(--line);
+  gap: 16px;
+}
+.compact .plan-entries {
+  margin: 0;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.compact .plan-entry,
+.journal .expand-library {
+  width: 52px;
+  height: 52px;
+  flex: none;
+  padding: 6px;
+  justify-content: center;
+}
+.compact .plan-cover {
+  width: 40px;
+  height: 40px;
+}
+.compact .plan-entry[aria-current] {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+.schedule-tabs {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.schedule-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  min-height: 44px;
+  color: var(--quiet);
+  font: 500 13px var(--sans);
+  transition: color 140ms;
+}
+.schedule-tabs button:hover,
+.schedule-tabs button[aria-pressed='true'] {
+  color: var(--ink);
+}
+.schedule-tabs button[aria-pressed='true'] {
+  box-shadow: inset 0 -2px var(--ink);
+}
+.schedule-tabs button:not([aria-pressed]) {
+  margin-left: auto;
+}
+.schedule-tabs button svg {
+  width: 16px;
+  height: 16px;
+}
+.schedule-panel > .stop-form,
+.agenda,
+.timeline {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px 8px 32px;
+  margin-inline: -8px;
+  scrollbar-width: thin;
+}
+.add-heading {
+  font-size: 16px;
+  margin-top: 16px;
+}
+.agenda {
+  flex: 1;
+}
+.form-buttons .delete-item {
+  margin-right: auto;
   color: var(--accent);
 }
 .map-board {
@@ -305,22 +459,13 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  container-type: inline-size;
 }
 .atlas-canvas,
 .photo-grid {
   flex: 1;
   position: relative;
   min-height: 0;
-}
-.atlas-workspace.map-only {
-  display: flex;
-  flex-direction: column;
-}
-.map-only .map-board {
-  flex: 1;
-}
-.trip-list[hidden] {
-  display: none;
 }
 .photo-grid {
   display: grid;
@@ -392,12 +537,6 @@
   color: var(--quiet);
   margin-top: 8px;
 }
-.back-link {
-  font-size: 12px !important;
-  color: var(--quiet) !important;
-  margin-bottom: 6px;
-}
-.trip-actions button,
 .form-buttons button:not(.primary) {
   border: 1px solid var(--line);
   border-radius: 5px;
@@ -405,17 +544,18 @@
   font-size: 13px;
 }
 .visit {
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
+  border-bottom: 1px solid var(--line);
+  padding: 16px 0 12px;
 }
 .visit h3 {
   font-size: 13px;
-  margin-bottom: 12px;
+  margin-bottom: 16px;
   color: var(--quiet);
 }
 .visit-title {
   display: grid;
   gap: 4px;
+  overflow-wrap: anywhere;
 }
 .visit-title time {
   font: 500 12px var(--sans);
@@ -443,6 +583,7 @@
 .stop-link svg:last-child {
   margin-left: auto;
 }
+.stop-link:hover,
 .stop-link.selected {
   color: var(--accent);
 }
@@ -460,6 +601,7 @@
   font-size: 12px;
 }
 .connection a {
+  white-space: nowrap;
   color: var(--accent);
 }
 .stop-detail {
@@ -588,11 +730,6 @@
   display: flex;
   justify-content: space-between;
 }
-.return-atlas {
-  align-self: flex-start;
-  padding: 6px 15px;
-  font-size: 13px;
-}
 .journal .icon-btn {
   padding: 7px;
   display: grid;
@@ -608,29 +745,86 @@
     transform: none;
   }
 }
-@media (max-width: 840px) {
+@media (max-width: 1040px) {
+  .atlas-workspace {
+    --rail: 64px;
+    --panel: 304px;
+  }
+  .schedule-panel,
+  .plan-library:not(.compact) {
+    padding-inline: 16px;
+  }
+}
+@media (max-width: 760px) {
   .atlas-workspace:not(.map-only) {
     display: flex;
     flex-direction: column;
   }
   .atlas-workspace:not(.map-only) .map-board {
     order: -1;
-    flex: 0 0 45%;
-    min-height: 220px;
+    flex: 0 0 44%;
+    min-height: 180px;
   }
-  .trip-list {
+  .plan-library:not(.compact),
+  .schedule-panel {
     flex: 1;
-    border: 0;
+    padding-top: 16px;
+  }
+  .plan-library:not(.compact) {
     border-top: 1px solid var(--line);
-    padding: 20px;
-    gap: 16px;
+    gap: 12px;
+  }
+  .plan-library.compact {
+    flex-direction: row;
+    border: 0;
+    border-block: 1px solid var(--line);
+    padding: 4px 12px;
+    gap: 8px;
+  }
+  .compact .plan-entries {
+    flex-direction: row;
+    padding: 0;
+    gap: 4px;
+  }
+  .compact .plan-entry,
+  .journal .expand-library {
+    width: 44px;
+    height: 44px;
+    padding: 6px;
+  }
+  .compact .plan-cover {
+    width: 32px;
+    height: 32px;
+  }
+  .compact time.plan-cover {
+    font-size: 14px;
+    line-height: 16px;
+  }
+  .journal .period-link {
+    font-size: 12px;
+    margin-bottom: 4px;
+    line-height: 18px;
+  }
+  .schedule-panel .journal-heading h2 {
+    padding-right: 32px;
+    max-height: 2.3em;
+    overflow: auto;
+  }
+  .schedule-panel .schedule-totals {
+    display: none;
   }
   .journal-heading h2 {
-    font-size: 24px;
+    font-size: 22px;
+  }
+  .journal-heading p {
+    font-size: 12px;
+  }
+  .schedule-tabs {
+    margin-top: 4px;
   }
   .journal {
-    --nav: 68px;
-    --inset: 18px;
+    --nav: 64px;
+    --inset: 16px;
   }
   .photo-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -645,6 +839,20 @@
   }
   .wall-print span {
     font-size: 11px;
+  }
+}
+@media (max-height: 670px) and (max-width: 760px) {
+  .atlas-workspace:not(.map-only) .map-board {
+    flex-basis: 38%;
+    min-height: 132px;
+  }
+  .schedule-panel,
+  .plan-library:not(.compact) {
+    overflow: auto;
+  }
+  .schedule-panel > *,
+  .plan-library:not(.compact) > * {
+    flex-shrink: 0;
   }
 }
 @media (max-width: 720px) {
@@ -672,18 +880,18 @@
   .journal-nav nav button span {
     display: none;
   }
-  .journal-nav nav .trip-switch {
+  .journal-nav nav .plan-switch {
     font-size: 13px;
     gap: 3px;
     margin-right: 6px;
   }
-  .journal-nav nav .new-trip svg {
+  .journal-nav nav .new-plan svg {
     width: 21px;
     height: 21px;
   }
   .journal .stop-form input,
   .journal .stop-form textarea,
-  .journal .trip-search input {
+  .journal .plan-search input {
     font-size: 16px;
     min-width: 0;
   }
@@ -709,7 +917,7 @@
   .journal-nav nav button {
     min-width: 34px;
   }
-  .journal-nav nav .trip-switch svg {
+  .journal-nav nav .plan-switch svg {
     display: none;
   }
 }
@@ -746,6 +954,10 @@
   font-size: 13px;
   padding: 8px 0;
   text-decoration: none;
+}
+.library-links svg {
+  width: 16px;
+  height: 16px;
 }
 .library-links a:hover {
   color: var(--ink);

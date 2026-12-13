@@ -1,7 +1,7 @@
-import React, { useRef, useState, useEffect, useCallback } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import type { TimeBlock } from '../types';
-import { minutesToPx } from '../types';
+import { minutesToPx, minutesToTime } from '../types';
 import TimeRuler from './TimeRuler';
 import DragSelectionLayer from './DragSelectionLayer';
 import EventBlock from './EventBlock';
@@ -14,13 +14,13 @@ interface DayCardProps {
     endHour: number;
     events: TimeBlock[];
     hoveredEventId: string | null;
+    onPreview?: (block: TimeBlock) => void;
     onBlockCreated: (block: TimeBlock) => void;
     onBlockUpdated: (block: TimeBlock) => void;
     onBlockDeleted: (block: TimeBlock) => void;
     onHoverEvent: (id: string | null) => void;
-    showNavArrows?: boolean;
-    onPrevDay?: () => void;
-    onNextDay?: () => void;
+    showDate: boolean;
+    focusEventId?: string;
 }
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -32,13 +32,13 @@ const DayCard: React.FC<DayCardProps> = ({
     endHour,
     events,
     hoveredEventId,
+    onPreview,
     onBlockCreated,
     onBlockUpdated,
     onBlockDeleted,
     onHoverEvent,
-    showNavArrows,
-    onPrevDay,
-    onNextDay,
+    showDate,
+    focusEventId,
 }) => {
     const bodyRef = useRef<HTMLDivElement>(null);
     const [bodyHeight, setBodyHeight] = useState(0);
@@ -56,20 +56,12 @@ const DayCard: React.FC<DayCardProps> = ({
         return () => observer.disconnect();
     }, []);
 
-    const handleBlockCreated = useCallback(
-        (block: TimeBlock) => {
-            onBlockCreated(block);
-        },
-        [onBlockCreated]
-    );
-
-    const handleHoverMinuteChange = useCallback((minute: number | null) => {
-        setHoveredMinute(minute);
-    }, []);
-
-    const handleDragMinutesChange = useCallback((minutes: { start: number; end: number } | null) => {
-        setDragMinutes(minutes);
-    }, []);
+    useEffect(() => {
+        if (!focusEventId || !bodyHeight) return;
+        bodyRef.current
+            ?.querySelector(`[data-event-id="${CSS.escape(focusEventId)}"]`)
+            ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }, [bodyHeight, focusEventId]);
 
     // Calculate display date
     const displayDate = new Date(startDate);
@@ -77,9 +69,7 @@ const DayCard: React.FC<DayCardProps> = ({
     const dayName = DAY_NAMES[displayDate.getDay()];
     const dateNum = displayDate.getDate().toString().padStart(2, '0');
 
-    const hoverLineY = hoveredMinute !== null
-        ? minutesToPx(hoveredMinute, startHour, endHour, bodyHeight)
-        : 0;
+    const hoverLineY = hoveredMinute !== null ? minutesToPx(hoveredMinute, startHour, endHour, bodyHeight) : 0;
 
     return (
         <motion.div
@@ -90,37 +80,19 @@ const DayCard: React.FC<DayCardProps> = ({
                 layout: { type: 'spring', stiffness: 300, damping: 30 },
             }}
         >
-            <div className={`day-card-header ${showNavArrows ? 'day-card-header-nav' : ''}`}>
-                {showNavArrows ? (
-                    <>
-                        <button className="day-nav-arrow" onClick={onPrevDay}>
-                            <svg width="7" height="12" viewBox="0 0 7 12" fill="currentColor"><path d="M6 1L1 6L6 11" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                        </button>
-                        <div className="day-card-header-center">
-                            <span className="day-card-number">{dateNum}</span>
-                            <span className="day-card-label">{dayName}</span>
-                        </div>
-                        <button className="day-nav-arrow" onClick={onNextDay}>
-                            <svg width="7" height="12" viewBox="0 0 7 12" fill="currentColor"><path d="M1 1L6 6L1 11" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                        </button>
-                    </>
-                ) : (
-                    <>
-                        <span className="day-card-number">{dateNum}</span>
-                        <span className="day-card-label">{dayName}</span>
-                    </>
-                )}
-            </div>
+            {showDate && (
+                <div className="day-card-header">
+                    <span className="day-card-number">{dateNum}</span>
+                    <span className="day-card-label">{dayName}</span>
+                </div>
+            )}
 
             <div className="day-card-body" ref={bodyRef}>
                 {bodyHeight > 0 && (
                     <>
                         {/* Full-width hover line */}
                         {hoveredMinute !== null && (
-                            <div
-                                className="day-card-hover-line"
-                                style={{ top: hoverLineY }}
-                            />
+                            <div className="day-card-hover-line" style={{ top: hoverLineY }} />
                         )}
 
                         <TimeRuler
@@ -132,29 +104,57 @@ const DayCard: React.FC<DayCardProps> = ({
                             dragMinutes={dragMinutes}
                         />
 
-                        <DragSelectionLayer
-                            dayIndex={dayIndex}
-                            startHour={startHour}
-                            endHour={endHour}
-                            containerHeight={bodyHeight}
-                            onBlockCreated={handleBlockCreated}
-                            onHoverMinuteChange={handleHoverMinuteChange}
-                            onDragMinutesChange={handleDragMinutesChange}
-                        />
-
-                        {events.map((block) => (
-                            <EventBlock
-                                key={block.id}
-                                block={block}
+                        {!onPreview && (
+                            <DragSelectionLayer
+                                dayIndex={dayIndex}
                                 startHour={startHour}
                                 endHour={endHour}
                                 containerHeight={bodyHeight}
-                                isHighlighted={hoveredEventId === block.id}
-                                onUpdate={onBlockUpdated}
-                                onDelete={onBlockDeleted}
-                                onHoverEvent={onHoverEvent}
+                                onBlockCreated={onBlockCreated}
+                                onHoverMinuteChange={setHoveredMinute}
+                                onDragMinutesChange={setDragMinutes}
                             />
-                        ))}
+                        )}
+
+                        {events.map((block) =>
+                            onPreview ? (
+                                <button
+                                    key={block.id}
+                                    data-event-id={block.id}
+                                    className="event-block sample-event"
+                                    style={{
+                                        top: minutesToPx(block.startMinutes, startHour, endHour, bodyHeight),
+                                        height:
+                                            minutesToPx(block.endMinutes, startHour, endHour, bodyHeight) -
+                                            minutesToPx(block.startMinutes, startHour, endHour, bodyHeight),
+                                    }}
+                                    title={block.description}
+                                    onFocus={() => onHoverEvent(block.id)}
+                                    onBlur={() => onHoverEvent(null)}
+                                    onMouseEnter={() => onHoverEvent(block.id)}
+                                    onMouseLeave={() => onHoverEvent(null)}
+                                    onClick={() => onPreview(block)}
+                                >
+                                    <strong>{block.title}</strong>
+                                    <span>
+                                        {minutesToTime(block.startMinutes)}–{minutesToTime(block.endMinutes)} ·{' '}
+                                        {block.location?.name}
+                                    </span>
+                                </button>
+                            ) : (
+                                <EventBlock
+                                    key={block.id}
+                                    block={block}
+                                    startHour={startHour}
+                                    endHour={endHour}
+                                    containerHeight={bodyHeight}
+                                    isHighlighted={hoveredEventId === block.id}
+                                    onUpdate={onBlockUpdated}
+                                    onDelete={onBlockDeleted}
+                                    onHoverEvent={onHoverEvent}
+                                />
+                            ),
+                        )}
                     </>
                 )}
             </div>
