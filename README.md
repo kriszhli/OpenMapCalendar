@@ -39,6 +39,14 @@ Try the [Bay Area schedule](http://localhost:5173/?sample=bay-area) and its [fou
 
 Enter a journal note when you add a stop, or edit the event description on the timeline. Select the stop and choose **Add photos**. JPEG, PNG and WebP files up to 16 MB and 64 megapixels each are supported. Each endpoint has its own photos. The atlas uses small WebP thumbnails and opens the original on demand. Deleting an itinerary or event removes its attached photographs.
 
+### Miniature map
+
+Open [Pier 7 in the Bay Area sample](http://localhost:5173/?sample=bay-area&event=pier&endpoint=location) and choose **3D** beside the zoom controls. The button appears at street level (zoom 15). The map tilts north-up and moves closer if needed. Routes, times and pinned photos stay interactive. Use **Layers** to hide the photos or routes for a clearer view of the buildings. Select **2D**, zoom out below level 15 or fit the whole itinerary to return to the regular map.
+
+![A white scale model of San Francisco with the waterfront route between Pier 7 and the Ferry Building](docs/screenshots/miniature.jpg)
+
+The browser loads the renderer and requests [OpenFreeMap](https://openfreemap.org/) vector tiles only when you choose **3D**. The service sees your IP address and the area covered by the requested tiles. Names, event details, photos and the CARTO key stay out of those requests. No new API key is required. Building shapes and heights come from [OpenStreetMap](https://www.openstreetmap.org/copyright) via [OpenMapTiles](https://openmaptiles.org/docs/schema/#building). Heights can be estimates. If WebGL 2, the tile service or building coverage is unavailable, the atlas falls back to 2D.
+
 ### Roads and paths
 
 Solid lines follow roads or paths for walking, cycling and driving. An unspecified mode uses driving for routing. The app calculates a suggested route between each pair of stops. It does not track your GPS history. A thin grey line marks public transit, schematic connections and legs with no available route. The route button on an event switches between road routing, hidden and schematic connections. Long transfers drop out at street level. Choose **Layers → Routes** to hide routes, or switch between light and dark themes in the same menu.
@@ -59,7 +67,7 @@ Sample photography from Unsplash includes [San Francisco](https://images.unsplas
 
 ## CARTO account
 
-The Node server reads `CARTO_API_KEY` from its environment or the gitignored `.env.carto.local` in the checkout root. Use a server-side variable and restart the API after changing it. The map requests same-origin resources. The layer picker offers the original CARTO map and Voyager.
+The Node server reads `CARTO_API_KEY` from its environment or the gitignored `.env.carto.local` in the checkout root. Use a server-side variable and restart the API after changing it. The browser requests CARTO resources through the local server. The layer picker offers the original CARTO map and Voyager.
 
 - Voyager raster tiles: `/api/maps/carto/tiles/voyager/{z}/{x}/{y}.png`
 - Voyager vector style: `/api/maps/carto/voyager/style.json`. Its tile, glyph, and sprite URLs also use the local proxy.
