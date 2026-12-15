@@ -4,10 +4,12 @@ import { AtlasViewport } from '../map/smoothProjection';
 import 'leaflet/dist/leaflet.css';
 import {
   ArrowLeft,
+  Box,
   ChevronLeft,
   ChevronRight,
   Image,
   Layers,
+  LoaderCircle,
   Maximize,
   Minus,
   Moon,
@@ -18,7 +20,9 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import { addCalendarBasemap, maxNativeZoom } from '../map/basemap';
+import { useMiniature } from '../map/miniature/useMiniature';
+import { streetZoom } from '../map/miniature/tiles';
+import { maxNativeZoom } from '../map/basemap';
 import { enableWheelZoom } from '../map/trackpadZoom';
 import { useCalendarTheme } from '../useCalendarTheme';
 import {
@@ -80,7 +84,7 @@ export default function AtlasMap({
 }: Props) {
   const { theme, toggleTheme } = useCalendarTheme();
   const host = useRef<HTMLDivElement>(null);
-  const ref = useRef<L.Map | null>(null);
+  const ref = useRef<AtlasViewport | null>(null);
   const callbacks = useRef({ onSelect, onPhoto, onPick });
   const [expansion, setExpansion] = useState<Detail | null>(null);
   const pending = useRef<Detail | null>(null);
@@ -110,6 +114,8 @@ export default function AtlasMap({
   const picking = !!onPick;
   const overview = !route && !picking;
   const showStreets = !overview || streets;
+  const miniature = useMiniature(ref, zoom, !!size && showStreets, voyager, picking || !!active);
+  const { leave: leaveModel } = miniature;
   const fitted = useRef<{
     scope: string;
     hasStops: boolean;
@@ -138,15 +144,32 @@ export default function AtlasMap({
 
   // Keep the requested frame through arrival (including an instant fit
   // with reduced motion). A manual move releases it for free placement.
-  const fly = useCallback((target: Camera, duration = 1.1, animate = true) => {
-    flight.current = target;
-    scripted.current = true;
-    try {
-      ref.current?.flyTo(target.center, target.zoom, { animate: animate && motion(), duration });
-    } finally {
-      scripted.current = false;
-    }
-  }, []);
+  const fly = useCallback(
+    (target: Camera, duration = 1.1, animate = true) => {
+      const map = ref.current;
+      if (!map) return;
+      if (
+        map.getZoom() >= streetZoom &&
+        (target.zoom < streetZoom || !map.getBounds().pad(0.5).contains(target.center))
+      )
+        leaveModel();
+      flight.current = target;
+      scripted.current = true;
+      try {
+        map.flyTo(target.center, target.zoom, { animate: animate && motion(), duration });
+      } finally {
+        scripted.current = false;
+      }
+    },
+    [leaveModel],
+  );
+
+  const zoomBy = (delta: number) => {
+    const map = ref.current;
+    if (!map) return;
+    if (!miniature.active) map.zoomIn(delta);
+    else fly({ center: map.getCenter(), zoom: Math.min(map.getMaxZoom(), map.getZoom() + delta) }, 0.32);
+  };
 
   const closeExpansion = useCallback(() => {
     if (!expansion) return;
@@ -275,10 +298,6 @@ export default function AtlasMap({
     };
   }, []);
 
-  useEffect(() => {
-    if (showStreets && ref.current) return addCalendarBasemap(ref.current, { voyager });
-  }, [showStreets, voyager]);
-
   // Leave a manually panned map alone during the journal's background refreshes.
   useEffect(() => {
     const map = ref.current;
@@ -296,6 +315,7 @@ export default function AtlasMap({
     )
       return;
     const animate = !!previous?.hasStops && hasStops;
+    if (previous && previous.scope !== scope) leaveModel();
     const extent = frameStops(map, points, !!tripId);
     let frame = extent;
     // A transcontinental itinerary cannot fit on screen at street scale.
@@ -330,7 +350,7 @@ export default function AtlasMap({
     } else {
       fly(frame, tripId ? 1.1 : 0.75, animate);
     }
-  }, [points, tripId, focus, size, active, expansion, fly, routes, photos]);
+  }, [points, tripId, focus, size, active, expansion, fly, routes, photos, leaveModel]);
 
   const populated = points.length > 0;
   useEffect(() => {
@@ -349,7 +369,7 @@ export default function AtlasMap({
     if (!map || !focus) return;
     pending.current = null;
     map.invalidateSize();
-    fly({ center: L.latLng(focus.place), zoom: Math.max(13, map.getZoom()) });
+    fly({ center: L.latLng(focus.place), zoom: Math.max(streetZoom, map.getZoom()) });
   }, [focus, fly]);
 
   useEffect(() => {
@@ -500,12 +520,13 @@ export default function AtlasMap({
   }, [hoveredEventId, points, zoom, overview, photos, album]);
 
   const recenter = useCallback(() => {
+    leaveModel();
     setTour(null);
     pending.current = null;
     setExpansion(null);
     const map = ref.current;
     if (map) fly(frameStops(map, points, !!tripId));
-  }, [points, tripId, fly]);
+  }, [points, tripId, fly, leaveModel]);
   const step = useCallback(
     (delta: number) => {
       const next = (tourIndex + delta + points.length) % points.length;
@@ -592,7 +613,7 @@ export default function AtlasMap({
                 Street map
               </button>
             )}
-            {showStreets && (
+            {showStreets && !miniature.active && (
               <button
                 aria-pressed={voyager}
                 onClick={() => {
@@ -619,7 +640,31 @@ export default function AtlasMap({
           <span>Layers</span>
         </button>
       </div>
+      {miniature.mode === 'failed' && (
+        <span className="model-error" role="status">
+          3D unavailable here. Showing the street map.
+        </span>
+      )}
       <div className="atlas-map-tools">
+        {miniature.available && (
+          <button
+            className="map-control model-toggle"
+            aria-label={
+              miniature.mode === 'loading'
+                ? 'Cancel loading 3D'
+                : miniature.active
+                  ? 'Return to 2D'
+                  : 'Show 3D miniature'
+            }
+            title={miniature.active ? 'Return to 2D' : '3D miniature'}
+            aria-pressed={miniature.active}
+            aria-busy={miniature.mode === 'loading'}
+            onClick={miniature.toggle}
+          >
+            {miniature.mode === 'loading' ? <LoaderCircle /> : <Box />}
+            {miniature.active ? '2D' : '3D'}
+          </button>
+        )}
         <button
           className="map-control"
           aria-label="Fit all visible stops"
@@ -629,10 +674,10 @@ export default function AtlasMap({
           <Maximize />
         </button>
         <div className="map-control zoom-pair">
-          <button aria-label="Zoom in" onClick={() => ref.current?.zoomIn()}>
+          <button aria-label="Zoom in" onClick={() => zoomBy(1)}>
             <Plus />
           </button>
-          <button aria-label="Zoom out" onClick={() => ref.current?.zoomOut()}>
+          <button aria-label="Zoom out" onClick={() => zoomBy(-1)}>
             <Minus />
           </button>
         </div>

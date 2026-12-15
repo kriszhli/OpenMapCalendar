@@ -664,3 +664,49 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+.atlas-map .miniature-model {
+  position: absolute;
+  inset: 0;
+  z-index: 300;
+  pointer-events: none;
+}
+.journal .atlas-map-tools .model-toggle {
+  gap: 5px;
+  padding-inline: 10px;
+  font-variant-numeric: tabular-nums;
+  width: auto;
+}
+.model-toggle[aria-busy='true'] svg {
+  animation: model-loading 1.2s linear infinite;
+}
+@keyframes model-loading {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.model-error {
+  position: absolute;
+  right: var(--inset);
+  bottom: 76px;
+  z-index: 401;
+  background: var(--surface);
+  font-size: 13px;
+  padding: 8px 12px;
+  border-radius: 8px;
+}
+@container (max-width: 660px) {
+  .atlas-canvas:has(.miniature-model) :is(.layer-menu, .atlas-map-tools, .journey) {
+    bottom: 34px;
+  }
+  .model-error {
+    bottom: 114px;
+  }
+  .journal .atlas-map-tools .model-toggle {
+    position: absolute;
+    right: 0;
+    bottom: 48px;
+    background: var(--surface);
+    min-height: 38px;
+  }
+}
