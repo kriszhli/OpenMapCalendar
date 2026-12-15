@@ -54,6 +54,7 @@ export class FlightRenderer extends L.SVG {
     };
     if (!geography) {
       events.viewreset = reproject;
+      events.pitch = reproject;
       // Leaflet finishes a two-finger pinch with a native zoom animation.
       // Use the same group for that last frame and for the zoom buttons.
       // Scaling the outer SVG here would apply the whole gesture twice.

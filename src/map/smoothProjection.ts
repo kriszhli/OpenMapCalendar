@@ -9,6 +9,31 @@ export function pixelOrigin(map: L.Map, center: L.LatLng, zoom?: number) {
 }
 
 export class AtlasViewport extends L.Map {
+  // Orthographic, north-up tilt. The model and the interactive overlays
+  // share the same ground projection, including drag and pointer zoom.
+  private verticalScale = 1;
+
+  setPitch(radians: number) {
+    const next = Math.cos(radians);
+    if (next === this.verticalScale) return;
+    const center = this.getCenter();
+    this.verticalScale = next;
+    this.getPixelOrigin().y = pixelOrigin(this, center).y;
+    this.fire('pitch');
+  }
+
+  override project(location: L.LatLngExpression, zoom?: number) {
+    const point = super.project(location, zoom);
+    point.y *= this.verticalScale;
+    return point;
+  }
+
+  override unproject(point: L.PointExpression, zoom?: number) {
+    if (this.verticalScale === 1) return super.unproject(point, zoom);
+    const p = L.point(point);
+    return super.unproject([p.x, p.y / this.verticalScale], zoom);
+  }
+
   _getNewPixelOrigin(center: L.LatLng, zoom?: number) {
     return pixelOrigin(this, center, zoom);
   }
@@ -28,6 +53,10 @@ export class AtlasTiles extends L.TileLayer {
 
 // These markers all use DivIcon. Only the stacking order needs an integer.
 export class AtlasMarker extends L.Marker {
+  override getEvents() {
+    return { ...super.getEvents!(), pitch: this.update };
+  }
+
   private place(point: L.Point) {
     const el = this.getElement()!;
     L.DomUtil.setPosition(el, point);
